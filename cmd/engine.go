@@ -17,8 +17,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
+
+	iconico "github.com/mat/besticon/ico"
 )
 
 // pngMagic is the 8-byte PNG file signature.
@@ -77,9 +80,21 @@ func convertToRGBAPNG(src, dst string) (width, height int, err error) {
 	}
 	defer f.Close()
 
-	img, _, err := image.Decode(f)
-	if err != nil {
-		return 0, 0, fmt.Errorf("decode image: %w", err)
+	var img image.Image
+
+	// Special-case ICO so we can accept .ico files as input without
+	// changing how other formats are handled.
+	ext := strings.ToLower(filepath.Ext(src))
+	if ext == ".ico" {
+		img, err = iconico.Decode(f)
+		if err != nil {
+			return 0, 0, fmt.Errorf("decode ico image: %w", err)
+		}
+	} else {
+		img, _, err = image.Decode(f)
+		if err != nil {
+			return 0, 0, fmt.Errorf("decode image: %w", err)
+		}
 	}
 
 	bounds := img.Bounds()

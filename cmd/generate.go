@@ -14,7 +14,7 @@ import (
 var generateCmd = &cobra.Command{
 	Use:   "generate <output> [appendable...]",
 	Short: "Generate a polyglot file",
-	Long: `Generate a single file simultaneously valid as ICO, MP4, and optionally PNG.
+Long: `Generate a single file simultaneously valid as ICO, MP4, and optionally PNG.
 Embed HTML, PDF, ZIP, and/or TAR with the corresponding flags.
 Any positional arguments after <output> are appended as raw binary data.
 
@@ -22,7 +22,7 @@ Both --image and --media are optional:
   - If --media is omitted, a 1-second silent MP4 is generated as the container.
   - If --image is omitted, no PNG/ICO image is embedded.
 
-Supported image formats: PNG, JPEG, GIF, BMP, TIFF (converted to RGBA PNG internally).
+Supported image formats: PNG, JPEG, GIF, BMP, TIFF, ICO (converted to RGBA PNG internally).
 Image must be 256×256 pixels or smaller for ICO compatibility.
 
 Examples:
@@ -149,7 +149,7 @@ func init() {
 	RootCmd.AddCommand(generateCmd)
 
 	f := generateCmd.Flags()
-	f.StringP("image", "i", "", "Path to image to embed as PNG/ICO (optional; PNG, JPEG, GIF, BMP, TIFF; max 256×256)")
+	f.StringP("image", "i", "", "Path to image to embed as PNG/ICO (optional; PNG, JPEG, GIF, BMP, TIFF, ICO; max 256×256)")
 	f.StringP("media", "m", "", "Path to video or audio file (optional; silent 1s placeholder generated if omitted)")
 	f.StringP("html", "H", "", "Path to HTML file to embed")
 	f.StringP("pdf", "p", "", "Path to PDF file to embed")
