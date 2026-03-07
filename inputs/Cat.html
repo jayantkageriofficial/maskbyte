@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MEWW — A Cat Universe</title>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cream: #FAF6EF;
+    --warm: #F2E8D9;
+    --rust: #C4623A;
+    --terracotta: #E07B54;
+    --dark: #1C1410;
+    --brown: #6B3F2A;
+    --gold: #D4A853;
+    --soft: #E8D5C0;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--cream);
+    color: var(--dark);
+    font-family: 'DM Sans', sans-serif;
+    overflow-x: hidden;
+    cursor: none;
+  }
+
+  /* Custom Cursor */
+  .cursor {
+    width: 20px; height: 20px;
+    border: 2px solid var(--rust);
+    border-radius: 50%;
+    position: fixed;
+    pointer-events: none;
+    z-index: 9999;
+    transition: transform 0.15s ease, background 0.15s ease;
+    transform: translate(-50%, -50%);
+  }
+  .cursor-dot {
+    width: 6px; height: 6px;
+    background: var(--rust);
+    border-radius: 50%;
+    position: fixed;
+    pointer-events: none;
+    z-index: 9999;
+    transform: translate(-50%, -50%);
+    transition: transform 0.05s ease;
+  }
+  body:hover .cursor { transform: translate(-50%, -50%) scale(1); }
+
+  /* Hero */
+  .hero {
+    min-height: 100vh;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .hero-left {
+    background: var(--dark);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 80px;
+    position: relative;
+    z-index: 2;
+  }
+
+  .hero-left::after {
+    content: '';
+    position: absolute;
+    top: 0; right: -60px;
+    width: 120px; height: 100%;
+    background: var(--dark);
+    clip-path: polygon(0 0, 50% 0, 100% 50%, 50% 100%, 0 100%);
+    z-index: 3;
+  }
+
+  .hero-tag {
+    font-size: 11px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 24px;
+    animation: fadeUp 0.8s ease 0.2s both;
+  }
+
+  .hero-title {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(64px, 8vw, 110px);
+    font-weight: 900;
+    line-height: 0.9;
+    color: var(--cream);
+    margin-bottom: 32px;
+    animation: fadeUp 0.8s ease 0.4s both;
+  }
+
+  .hero-title em {
+    font-style: italic;
+    color: var(--terracotta);
+  }
+
+  .hero-desc {
+    font-size: 16px;
+    line-height: 1.7;
+    color: rgba(250,246,239,0.6);
+    max-width: 360px;
+    margin-bottom: 48px;
+    animation: fadeUp 0.8s ease 0.6s both;
+  }
+
+  .hero-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--rust);
+    color: white;
+    text-decoration: none;
+    padding: 16px 32px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 1px;
+    transition: all 0.3s ease;
+    width: fit-content;
+    animation: fadeUp 0.8s ease 0.8s both;
+  }
+
+  .hero-btn:hover {
+    background: var(--terracotta);
+    gap: 20px;
+  }
+
+  .hero-right {
+    background: var(--warm);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .hero-cat-display {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Big decorative cat SVG */
+  .big-cat {
+    width: 340px;
+    height: 340px;
+    animation: float 4s ease-in-out infinite;
+    position: relative;
+    z-index: 2;
+  }
+
+  .hero-circle {
+    position: absolute;
+    width: 380px; height: 380px;
+    border-radius: 50%;
+    background: var(--soft);
+    z-index: 1;
+    animation: pulse 4s ease-in-out infinite;
+  }
+
+  .hero-dots {
+    position: absolute;
+    top: 60px; right: 60px;
+    display: grid;
+    grid-template-columns: repeat(5, 8px);
+    gap: 8px;
+    z-index: 0;
+    opacity: 0.3;
+  }
+
+  .hero-dots span {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--brown);
+    display: block;
+  }
+
+  /* Nav */
+  nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    padding: 24px 80px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    mix-blend-mode: normal;
+  }
+
+  .nav-logo {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--cream);
+    letter-spacing: 2px;
+  }
+
+  .nav-links {
+    display: flex;
+    gap: 40px;
+    list-style: none;
+  }
+
+  .nav-links a {
+    color: rgba(250,246,239,0.7);
+    text-decoration: none;
+    font-size: 13px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    transition: color 0.3s;
+  }
+  .nav-links a:hover { color: var(--gold); }
+
+  /* Marquee */
+  .marquee-section {
+    background: var(--rust);
+    padding: 18px 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .marquee-inner {
+    display: inline-block;
+    animation: marquee 20s linear infinite;
+  }
+
+  .marquee-inner span {
+    font-family: 'Playfair Display', serif;
+    font-style: italic;
+    font-size: 20px;
+    color: var(--cream);
+    margin: 0 48px;
+    opacity: 0.9;
+  }
+
+  .marquee-inner span.dot {
+    font-style: normal;
+    opacity: 0.4;
+    margin: 0;
+    font-size: 10px;
+    vertical-align: middle;
+  }
+
+  /* Breeds Section */
+  .breeds {
+    padding: 120px 80px;
+    background: var(--cream);
+  }
+
+  .section-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 80px;
+  }
+
+  .section-label {
+    font-size: 11px;
+    letter-spacing: 4px;
+    text-transform: uppercase;
+    color: var(--rust);
+    margin-bottom: 16px;
+  }
+
+  .section-title {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(36px, 4vw, 56px);
+    font-weight: 700;
+    line-height: 1.1;
+    max-width: 500px;
+  }
+
+  .section-title em { font-style: italic; color: var(--rust); }
+
+  .breed-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+  }
+
+  .breed-card {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 3/4;
+    cursor: none;
+    background: var(--warm);
+  }
+
+  .breed-card:first-child {
+    grid-row: span 2;
+    aspect-ratio: auto;
+  }
+
+  .breed-visual {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 80px;
+    background: var(--warm);
+    transition: transform 0.6s ease;
+    position: relative;
+  }
+
+  .breed-card:nth-child(2) .breed-visual { background: #EDE3D8; }
+  .breed-card:nth-child(3) .breed-visual { background: #DDD0C4; }
+  .breed-card:nth-child(4) .breed-visual { background: #E8DDD3; }
+  .breed-card:nth-child(5) .breed-visual { background: #F0E6DA; }
+
+  .breed-card:hover .breed-visual { transform: scale(1.05); }
+
+  .breed-info {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    padding: 32px;
+    background: linear-gradient(transparent, rgba(28,20,16,0.85));
+    transform: translateY(20px);
+    opacity: 0;
+    transition: all 0.4s ease;
+  }
+
+  .breed-card:hover .breed-info {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  .breed-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 24px;
+    color: white;
+    margin-bottom: 8px;
+  }
+
+  .breed-trait {
+    font-size: 13px;
+    color: var(--gold);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  /* Cat SVG art */
+  .cat-svg {
+    width: 160px;
+    height: 160px;
+    transition: transform 0.4s ease;
+  }
+
+  .breed-card:first-child .cat-svg { width: 220px; height: 220px; }
+  .breed-card:hover .cat-svg { transform: scale(1.1) rotate(-3deg); }
+
+  /* Facts strip */
+  .facts-strip {
+    padding: 100px 80px;
+    background: var(--dark);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 60px;
+  }
+
+  .fact-item { text-align: center; }
+
+  .fact-number {
+    font-family: 'Playfair Display', serif;
+    font-size: 72px;
+    font-weight: 900;
+    color: var(--rust);
+    line-height: 1;
+    display: block;
+  }
+
+  .fact-label {
+    font-size: 13px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: rgba(250,246,239,0.5);
+    margin-top: 12px;
+  }
+
+  /* Life stages */
+  .stages {
+    padding: 120px 80px;
+    background: var(--warm);
+  }
+
+  .stages-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 40px;
+    margin-top: 80px;
+  }
+
+  .stage-card {
+    padding: 48px 32px;
+    background: var(--cream);
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.3s ease;
+  }
+
+  .stage-card:hover { transform: translateY(-8px); }
+
+  .stage-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 4px; height: 100%;
+    background: var(--rust);
+    transform: scaleY(0);
+    transform-origin: bottom;
+    transition: transform 0.4s ease;
+  }
+
+  .stage-card:hover::before { transform: scaleY(1); }
+
+  .stage-num {
+    font-family: 'Playfair Display', serif;
+    font-size: 80px;
+    font-weight: 900;
+    color: var(--soft);
+    line-height: 1;
+    margin-bottom: 24px;
+  }
+
+  .stage-emoji { font-size: 48px; display: block; margin-bottom: 16px; }
+
+  .stage-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    margin-bottom: 12px;
+  }
+
+  .stage-desc {
+    font-size: 14px;
+    line-height: 1.7;
+    color: rgba(28,20,16,0.6);
+  }
+
+  /* Quote section */
+  .quote-section {
+    padding: 120px 80px;
+    background: var(--rust);
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .quote-section::before {
+    content: '"';
+    font-family: 'Playfair Display', serif;
+    font-size: 400px;
+    color: rgba(255,255,255,0.06);
+    position: absolute;
+    top: -80px; left: 50%;
+    transform: translateX(-50%);
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  .quote-text {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(28px, 4vw, 52px);
+    font-style: italic;
+    color: var(--cream);
+    max-width: 900px;
+    margin: 0 auto 32px;
+    line-height: 1.3;
+    position: relative;
+    z-index: 1;
+  }
+
+  .quote-author {
+    font-size: 13px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: rgba(250,246,239,0.6);
+  }
+
+  /* Care tips */
+  .care {
+    padding: 120px 80px;
+    background: var(--cream);
+  }
+
+  .care-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 2px;
+    margin-top: 80px;
+  }
+
+  .care-item {
+    padding: 60px 48px;
+    background: var(--warm);
+    position: relative;
+    overflow: hidden;
+    transition: background 0.3s ease;
+  }
+
+  .care-item:hover { background: var(--dark); }
+  .care-item:hover .care-title { color: var(--cream); }
+  .care-item:hover .care-text { color: rgba(250,246,239,0.6); }
+
+  .care-icon { font-size: 48px; display: block; margin-bottom: 32px; }
+
+  .care-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 24px;
+    margin-bottom: 16px;
+    transition: color 0.3s;
+  }
+
+  .care-text {
+    font-size: 14px;
+    line-height: 1.8;
+    color: rgba(28,20,16,0.6);
+    transition: color 0.3s;
+  }
+
+  /* Footer */
+  footer {
+    background: var(--dark);
+    padding: 80px;
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: 80px;
+    align-items: start;
+  }
+
+  .footer-brand {
+    font-family: 'Playfair Display', serif;
+    font-size: 48px;
+    font-weight: 900;
+    color: var(--cream);
+    line-height: 1;
+    margin-bottom: 24px;
+  }
+
+  .footer-tagline {
+    font-size: 14px;
+    color: rgba(250,246,239,0.4);
+    line-height: 1.7;
+    max-width: 300px;
+  }
+
+  .footer-col h4 {
+    font-size: 11px;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 24px;
+  }
+
+  .footer-col ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .footer-col a {
+    color: rgba(250,246,239,0.5);
+    text-decoration: none;
+    font-size: 14px;
+    transition: color 0.3s;
+  }
+
+  .footer-col a:hover { color: var(--cream); }
+
+  .footer-bottom {
+    background: var(--dark);
+    border-top: 1px solid rgba(250,246,239,0.1);
+    padding: 24px 80px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .footer-bottom p {
+    font-size: 12px;
+    color: rgba(250,246,239,0.3);
+    letter-spacing: 1px;
+  }
+
+  /* Animations */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(30px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-20px); }
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+  }
+
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .reveal {
+    opacity: 0;
+    transform: translateY(40px);
+    transition: opacity 0.8s ease, transform 0.8s ease;
+  }
+
+  .reveal.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Responsive */
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .hero-left { padding: 120px 40px 60px; }
+    .hero-left::after { display: none; }
+    .hero-right { display: none; }
+    nav { padding: 20px 40px; }
+    .nav-links { display: none; }
+    .breeds, .facts-strip, .stages, .quote-section, .care, footer { padding: 80px 40px; }
+    .breed-grid { grid-template-columns: 1fr 1fr; }
+    .breed-card:first-child { grid-row: auto; }
+    .facts-strip { grid-template-columns: repeat(2, 1fr); }
+    .stages-grid { grid-template-columns: repeat(2, 1fr); }
+    .care-grid { grid-template-columns: 1fr; }
+    footer { grid-template-columns: 1fr; gap: 48px; }
+    .footer-bottom { padding: 24px 40px; flex-direction: column; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="cursor" id="cursor"></div>
+<div class="cursor-dot" id="cursorDot"></div>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-logo">MEWW</div>
+  <ul class="nav-links">
+    <li><a href="#breeds">Breeds</a></li>
+    <li><a href="#stages">Life Stages</a></li>
+    <li><a href="#care">Care Guide</a></li>
+  </ul>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-left">
+    <p class="hero-tag">✦ The World of Cats</p>
+    <h1 class="hero-title">Fur,<br><em>Grace</em><br>& Claws.</h1>
+    <p class="hero-desc">Everything you need to know about the universe's most mysterious, elegant, and occasionally chaotic companions.</p>
+    <a href="#breeds" class="hero-btn">Explore Breeds →</a>
+  </div>
+  <div class="hero-right">
+    <div class="hero-cat-display">
+      <div class="hero-dots">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="hero-circle"></div>
+      <!-- Hero Cat SVG -->
+      <svg class="big-cat" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+        <!-- Body -->
+        <ellipse cx="100" cy="130" rx="55" ry="50" fill="#C4623A"/>
+        <!-- Head -->
+        <circle cx="100" cy="75" r="42" fill="#C4623A"/>
+        <!-- Left ear -->
+        <polygon points="62,42 52,12 82,35" fill="#C4623A"/>
+        <polygon points="65,40 57,18 79,36" fill="#E8A99A"/>
+        <!-- Right ear -->
+        <polygon points="138,42 148,12 118,35" fill="#C4623A"/>
+        <polygon points="135,40 143,18 121,36" fill="#E8A99A"/>
+        <!-- Face -->
+        <circle cx="88" cy="70" r="8" fill="white"/>
+        <circle cx="112" cy="70" r="8" fill="white"/>
+        <circle cx="90" cy="72" r="5" fill="#1C1410"/>
+        <circle cx="114" cy="72" r="5" fill="#1C1410"/>
+        <circle cx="91" cy="71" r="1.5" fill="white"/>
+        <circle cx="115" cy="71" r="1.5" fill="white"/>
+        <!-- Nose -->
+        <ellipse cx="100" cy="82" rx="4" ry="3" fill="#8B3A2A"/>
+        <!-- Mouth -->
+        <path d="M96 85 Q100 90 104 85" stroke="#8B3A2A" stroke-width="1.5" fill="none"/>
+        <!-- Whiskers left -->
+        <line x1="75" y1="80" x2="55" y2="76" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <line x1="75" y1="83" x2="55" y2="83" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <line x1="75" y1="86" x2="55" y2="90" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <!-- Whiskers right -->
+        <line x1="125" y1="80" x2="145" y2="76" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <line x1="125" y1="83" x2="145" y2="83" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <line x1="125" y1="86" x2="145" y2="90" stroke="#FAF6EF" stroke-width="1.2" opacity="0.8"/>
+        <!-- Paws -->
+        <ellipse cx="72" cy="168" rx="18" ry="12" fill="#D4824A"/>
+        <ellipse cx="128" cy="168" rx="18" ry="12" fill="#D4824A"/>
+        <!-- Tail -->
+        <path d="M155 140 Q185 120 175 90 Q165 70 155 85" stroke="#B05530" stroke-width="12" fill="none" stroke-linecap="round"/>
+        <!-- Belly -->
+        <ellipse cx="100" cy="138" rx="28" ry="24" fill="#E8A99A" opacity="0.6"/>
+        <!-- Stripes -->
+        <path d="M80 115 Q100 110 120 115" stroke="#B05530" stroke-width="2.5" fill="none" opacity="0.5"/>
+        <path d="M82 124 Q100 119 118 124" stroke="#B05530" stroke-width="2" fill="none" opacity="0.4"/>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- MARQUEE -->
+<div class="marquee-section">
+  <div class="marquee-inner">
+    <span>Tabby</span><span class="dot">●</span>
+    <span>Siamese</span><span class="dot">●</span>
+    <span>Maine Coon</span><span class="dot">●</span>
+    <span>Persian</span><span class="dot">●</span>
+    <span>Bengal</span><span class="dot">●</span>
+    <span>Scottish Fold</span><span class="dot">●</span>
+    <span>Ragdoll</span><span class="dot">●</span>
+    <span>British Shorthair</span><span class="dot">●</span>
+    <span>Sphynx</span><span class="dot">●</span>
+    <span>Tabby</span><span class="dot">●</span>
+    <span>Siamese</span><span class="dot">●</span>
+    <span>Maine Coon</span><span class="dot">●</span>
+    <span>Persian</span><span class="dot">●</span>
+    <span>Bengal</span><span class="dot">●</span>
+    <span>Scottish Fold</span><span class="dot">●</span>
+    <span>Ragdoll</span><span class="dot">●</span>
+    <span>British Shorthair</span><span class="dot">●</span>
+    <span>Sphynx</span><span class="dot">●</span>
+  </div>
+</div>
+
+<!-- BREEDS -->
+<section class="breeds" id="breeds">
+  <div class="section-header reveal">
+    <div>
+      <p class="section-label">✦ Popular Breeds</p>
+      <h2 class="section-title">Meet the <em>Characters</em> of the Cat World</h2>
+    </div>
+  </div>
+  <div class="breed-grid reveal">
+
+    <!-- Maine Coon -->
+    <div class="breed-card">
+      <div class="breed-visual">
+        <svg class="cat-svg" viewBox="0 0 160 160">
+          <ellipse cx="80" cy="105" rx="48" ry="42" fill="#8B6914"/>
+          <circle cx="80" cy="62" r="38" fill="#8B6914"/>
+          <polygon points="46,34 36,6 64,28" fill="#8B6914"/>
+          <polygon points="49,32 42,12 62,27" fill="#C4A882"/>
+          <polygon points="114,34 124,6 96,28" fill="#8B6914"/>
+          <polygon points="111,32 118,12 98,27" fill="#C4A882"/>
+          <!-- Fluffy collar -->
+          <ellipse cx="80" cy="90" rx="36" ry="12" fill="#A07820" opacity="0.7"/>
+          <circle cx="68" cy="57" r="7" fill="white"/>
+          <circle cx="92" cy="57" r="7" fill="white"/>
+          <circle cx="69.5" cy="58.5" r="4.5" fill="#2C5F2E"/>
+          <circle cx="93.5" cy="58.5" r="4.5" fill="#2C5F2E"/>
+          <circle cx="70" cy="58" r="1.5" fill="white"/>
+          <circle cx="94" cy="58" r="1.5" fill="white"/>
+          <ellipse cx="80" cy="68" rx="3.5" ry="2.5" fill="#6B3A2A"/>
+          <path d="M77 71 Q80 75 83 71" stroke="#6B3A2A" stroke-width="1.5" fill="none"/>
+          <line x1="58" y1="66" x2="40" y2="62" stroke="#C4A882" stroke-width="1" opacity="0.9"/>
+          <line x1="58" y1="69" x2="40" y2="69" stroke="#C4A882" stroke-width="1" opacity="0.9"/>
+          <line x1="102" y1="66" x2="120" y2="62" stroke="#C4A882" stroke-width="1" opacity="0.9"/>
+          <line x1="102" y1="69" x2="120" y2="69" stroke="#C4A882" stroke-width="1" opacity="0.9"/>
+          <!-- stripes -->
+          <path d="M55 95 Q80 88 105 95" stroke="#6B4F0F" stroke-width="2.5" fill="none" opacity="0.5"/>
+          <path d="M58 104 Q80 98 102 104" stroke="#6B4F0F" stroke-width="2" fill="none" opacity="0.4"/>
+          <ellipse cx="58" cy="138" rx="16" ry="10" fill="#7A5C12"/>
+          <ellipse cx="102" cy="138" rx="16" ry="10" fill="#7A5C12"/>
+          <path d="M128 118 Q155 100 148 72 Q140 52 130 65" stroke="#7A5C12" stroke-width="11" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="breed-info">
+        <p class="breed-name">Maine Coon</p>
+        <p class="breed-trait">Gentle Giant</p>
+      </div>
+    </div>
+
+    <!-- Siamese -->
+    <div class="breed-card">
+      <div class="breed-visual">
+        <svg class="cat-svg" viewBox="0 0 160 160">
+          <ellipse cx="80" cy="108" rx="44" ry="40" fill="#F5EDD8"/>
+          <circle cx="80" cy="60" r="36" fill="#F5EDD8"/>
+          <polygon points="48,32 38,8 66,26" fill="#F5EDD8"/>
+          <polygon points="51,30 44,12 63,25" fill="#FDD9D0"/>
+          <polygon points="112,32 122,8 94,26" fill="#F5EDD8"/>
+          <polygon points="109,30 116,12 97,25" fill="#FDD9D0"/>
+          <!-- Dark points -->
+          <ellipse cx="80" cy="58" rx="20" ry="16" fill="#3D2B1F" opacity="0.15"/>
+          <circle cx="68" cy="55" r="7" fill="white"/>
+          <circle cx="92" cy="55" r="7" fill="white"/>
+          <circle cx="69" cy="56" r="5" fill="#5B9BD5"/>
+          <circle cx="93" cy="56" r="5" fill="#5B9BD5"/>
+          <circle cx="69.5" cy="55.5" r="1.5" fill="white"/>
+          <circle cx="93.5" cy="55.5" r="1.5" fill="white"/>
+          <ellipse cx="80" cy="66" rx="3" ry="2.5" fill="#8B3A2A"/>
+          <path d="M77 69 Q80 73 83 69" stroke="#8B3A2A" stroke-width="1.5" fill="none"/>
+          <line x1="57" y1="63" x2="40" y2="59" stroke="#D4C4A8" stroke-width="1" opacity="0.8"/>
+          <line x1="57" y1="66" x2="40" y2="66" stroke="#D4C4A8" stroke-width="1" opacity="0.8"/>
+          <line x1="103" y1="63" x2="120" y2="59" stroke="#D4C4A8" stroke-width="1" opacity="0.8"/>
+          <line x1="103" y1="66" x2="120" y2="66" stroke="#D4C4A8" stroke-width="1" opacity="0.8"/>
+          <ellipse cx="57" cy="140" rx="15" ry="9" fill="#E8DCC8"/>
+          <ellipse cx="103" cy="140" rx="15" ry="9" fill="#E8DCC8"/>
+          <path d="M124 118 Q152 100 144 72" stroke="#E8DCC8" stroke-width="10" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="breed-info">
+        <p class="breed-name">Siamese</p>
+        <p class="breed-trait">Vocal & Elegant</p>
+      </div>
+    </div>
+
+    <!-- Black cat -->
+    <div class="breed-card">
+      <div class="breed-visual">
+        <svg class="cat-svg" viewBox="0 0 160 160">
+          <ellipse cx="80" cy="108" rx="44" ry="40" fill="#1C1410"/>
+          <circle cx="80" cy="60" r="36" fill="#1C1410"/>
+          <polygon points="48,32 38,8 66,26" fill="#1C1410"/>
+          <polygon points="51,30 44,12 63,25" fill="#2A1F1A"/>
+          <polygon points="112,32 122,8 94,26" fill="#1C1410"/>
+          <polygon points="109,30 116,12 97,25" fill="#2A1F1A"/>
+          <circle cx="68" cy="55" r="7" fill="white"/>
+          <circle cx="92" cy="55" r="7" fill="white"/>
+          <circle cx="69" cy="56.5" r="5.5" fill="#2C5F2E"/>
+          <circle cx="93" cy="56.5" r="5.5" fill="#2C5F2E"/>
+          <circle cx="69.5" cy="56" r="1.5" fill="white"/>
+          <circle cx="93.5" cy="56" r="1.5" fill="white"/>
+          <ellipse cx="80" cy="67" rx="3.5" ry="2.5" fill="#6B2A1A"/>
+          <path d="M77 70 Q80 74 83 70" stroke="#6B2A1A" stroke-width="1.5" fill="none"/>
+          <line x1="57" y1="64" x2="38" y2="60" stroke="#3C3430" stroke-width="1.2" opacity="0.9"/>
+          <line x1="57" y1="67" x2="38" y2="67" stroke="#3C3430" stroke-width="1.2" opacity="0.9"/>
+          <line x1="103" y1="64" x2="122" y2="60" stroke="#3C3430" stroke-width="1.2" opacity="0.9"/>
+          <line x1="103" y1="67" x2="122" y2="67" stroke="#3C3430" stroke-width="1.2" opacity="0.9"/>
+          <ellipse cx="57" cy="140" rx="15" ry="9" fill="#2A1F1A"/>
+          <ellipse cx="103" cy="140" rx="15" ry="9" fill="#2A1F1A"/>
+          <path d="M124 118 Q152 100 144 72" stroke="#2A1F1A" stroke-width="10" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="breed-info">
+        <p class="breed-name">Bombay</p>
+        <p class="breed-trait">Mysterious & Bold</p>
+      </div>
+    </div>
+
+    <!-- Orange Tabby -->
+    <div class="breed-card">
+      <div class="breed-visual">
+        <svg class="cat-svg" viewBox="0 0 160 160">
+          <ellipse cx="80" cy="108" rx="44" ry="40" fill="#E07B40"/>
+          <circle cx="80" cy="60" r="36" fill="#E07B40"/>
+          <polygon points="48,32 38,8 66,26" fill="#E07B40"/>
+          <polygon points="51,30 44,12 63,25" fill="#F0B090"/>
+          <polygon points="112,32 122,8 94,26" fill="#E07B40"/>
+          <polygon points="109,30 116,12 97,25" fill="#F0B090"/>
+          <circle cx="68" cy="55" r="7" fill="white"/>
+          <circle cx="92" cy="55" r="7" fill="white"/>
+          <circle cx="69" cy="56" r="5" fill="#C4922A"/>
+          <circle cx="93" cy="56" r="5" fill="#C4922A"/>
+          <circle cx="69.5" cy="55.5" r="1.5" fill="white"/>
+          <circle cx="93.5" cy="55.5" r="1.5" fill="white"/>
+          <!-- M marking -->
+          <path d="M72 46 L75 40 L80 44 L85 40 L88 46" stroke="#C4622A" stroke-width="1.5" fill="none"/>
+          <ellipse cx="80" cy="66" rx="3.5" ry="2.5" fill="#8B3A2A"/>
+          <path d="M77 69 Q80 73 83 69" stroke="#8B3A2A" stroke-width="1.5" fill="none"/>
+          <line x1="57" y1="63" x2="38" y2="59" stroke="#F0C0A0" stroke-width="1" opacity="0.9"/>
+          <line x1="57" y1="66" x2="38" y2="66" stroke="#F0C0A0" stroke-width="1" opacity="0.9"/>
+          <line x1="103" y1="63" x2="122" y2="59" stroke="#F0C0A0" stroke-width="1" opacity="0.9"/>
+          <line x1="103" y1="66" x2="122" y2="66" stroke="#F0C0A0" stroke-width="1" opacity="0.9"/>
+          <!-- Stripes -->
+          <path d="M55 95 Q80 88 105 95" stroke="#C4622A" stroke-width="2.5" fill="none" opacity="0.5"/>
+          <path d="M58 104 Q80 98 102 104" stroke="#C4622A" stroke-width="2" fill="none" opacity="0.4"/>
+          <ellipse cx="80" cy="118" rx="22" ry="18" fill="#F0A878" opacity="0.5"/>
+          <ellipse cx="57" cy="140" rx="15" ry="9" fill="#D06830"/>
+          <ellipse cx="103" cy="140" rx="15" ry="9" fill="#D06830"/>
+          <path d="M124 118 Q152 100 144 72" stroke="#D06830" stroke-width="10" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="breed-info">
+        <p class="breed-name">Orange Tabby</p>
+        <p class="breed-trait">Playful & Warm</p>
+      </div>
+    </div>
+
+    <!-- Persian -->
+    <div class="breed-card">
+      <div class="breed-visual">
+        <svg class="cat-svg" viewBox="0 0 160 160">
+          <!-- Fluffy body -->
+          <ellipse cx="80" cy="108" rx="52" ry="44" fill="#D8D0C8"/>
+          <!-- Fluffy head -->
+          <circle cx="80" cy="60" r="42" fill="#D8D0C8"/>
+          <!-- Fluffy ears -->
+          <polygon points="42,26 32,2 62,22" fill="#D8D0C8"/>
+          <polygon points="45,25 38,8 60,21" fill="#E8C8C8"/>
+          <polygon points="118,26 128,2 98,22" fill="#D8D0C8"/>
+          <polygon points="115,25 122,8 100,21" fill="#E8C8C8"/>
+          <!-- Flat face -->
+          <circle cx="80" cy="62" r="28" fill="#CCC4BC" opacity="0.5"/>
+          <circle cx="68" cy="57" r="7.5" fill="white"/>
+          <circle cx="92" cy="57" r="7.5" fill="white"/>
+          <circle cx="69" cy="58" r="5.5" fill="#C87828"/>
+          <circle cx="93" cy="58" r="5.5" fill="#C87828"/>
+          <circle cx="69.5" cy="57.5" r="1.5" fill="white"/>
+          <circle cx="93.5" cy="57.5" r="1.5" fill="white"/>
+          <ellipse cx="80" cy="67" rx="4" ry="2.5" fill="#8B3A2A"/>
+          <path d="M77 70 Q80 73 83 70" stroke="#8B3A2A" stroke-width="2" fill="none"/>
+          <line x1="58" y1="64" x2="40" y2="60" stroke="#B8B0A8" stroke-width="1" opacity="0.8"/>
+          <line x1="58" y1="67" x2="40" y2="67" stroke="#B8B0A8" stroke-width="1" opacity="0.8"/>
+          <line x1="102" y1="64" x2="120" y2="60" stroke="#B8B0A8" stroke-width="1" opacity="0.8"/>
+          <line x1="102" y1="67" x2="120" y2="67" stroke="#B8B0A8" stroke-width="1" opacity="0.8"/>
+          <ellipse cx="57" cy="142" rx="16" ry="10" fill="#C8C0B8"/>
+          <ellipse cx="103" cy="142" rx="16" ry="10" fill="#C8C0B8"/>
+          <path d="M132 120 Q156 102 148 76" stroke="#C8C0B8" stroke-width="14" fill="none" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="breed-info">
+        <p class="breed-name">Persian</p>
+        <p class="breed-trait">Regal & Calm</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FACTS STRIP -->
+<section class="facts-strip">
+  <div class="fact-item reveal">
+    <span class="fact-number">600M</span>
+    <p class="fact-label">Domestic Cats Worldwide</p>
+  </div>
+  <div class="fact-item reveal">
+    <span class="fact-number">73</span>
+    <p class="fact-label">Distinct Vocalizations</p>
+  </div>
+  <div class="fact-item reveal">
+    <span class="fact-number">18</span>
+    <p class="fact-label">Hours of Sleep Daily</p>
+  </div>
+  <div class="fact-item reveal">
+    <span class="fact-number">48</span>
+    <p class="fact-label">Km/h Top Speed</p>
+  </div>
+</section>
+
+<!-- LIFE STAGES -->
+<section class="stages" id="stages">
+  <div class="section-header reveal">
+    <div>
+      <p class="section-label">✦ Life Stages</p>
+      <h2 class="section-title">From <em>Kitten</em> to Elder</h2>
+    </div>
+  </div>
+  <div class="stages-grid">
+    <div class="stage-card reveal">
+      <div class="stage-num">01</div>
+      <span class="stage-emoji">🐱</span>
+      <h3 class="stage-title">Kitten</h3>
+      <p class="stage-desc">0–6 months. The world is a playground. Everything is chased, batted, and tasted. Sleep consumes 20 hours a day.</p>
+    </div>
+    <div class="stage-card reveal">
+      <div class="stage-num">02</div>
+      <span class="stage-emoji">🐈</span>
+      <h3 class="stage-title">Junior</h3>
+      <p class="stage-desc">6 months–2 years. Full of energy and personality. Bonds deeply with their humans and establishes territory.</p>
+    </div>
+    <div class="stage-card reveal">
+      <div class="stage-num">03</div>
+      <span class="stage-emoji">😸</span>
+      <h3 class="stage-title">Prime</h3>
+      <p class="stage-desc">3–6 years. At the peak of physical and cognitive ability. Confident, coordinated, and utterly themselves.</p>
+    </div>
+    <div class="stage-card reveal">
+      <div class="stage-num">04</div>
+      <span class="stage-emoji">🐾</span>
+      <h3 class="stage-title">Senior</h3>
+      <p class="stage-desc">11+ years. Wise, gentle, and deeply loving. Prefer warmth, quiet, and long sessions of being adored.</p>
+    </div>
+  </div>
+</section>
+
+<!-- QUOTE -->
+<section class="quote-section">
+  <p class="quote-text">"Time spent with a cat is never wasted."</p>
+  <p class="quote-author">— Sigmund Freud</p>
+</section>
+
+<!-- CARE -->
+<section class="care" id="care">
+  <div class="section-header reveal">
+    <div>
+      <p class="section-label">✦ Care Guide</p>
+      <h2 class="section-title">Keeping Your Cat <em>Thriving</em></h2>
+    </div>
+  </div>
+  <div class="care-grid reveal">
+    <div class="care-item">
+      <span class="care-icon">🍖</span>
+      <h3 class="care-title">Nutrition</h3>
+      <p class="care-text">Cats are obligate carnivores. High-protein, moisture-rich diets are essential. Fresh water should always be available, and dry food alone is insufficient.</p>
+    </div>
+    <div class="care-item">
+      <span class="care-icon">🏥</span>
+      <h3 class="care-title">Vet Care</h3>
+      <p class="care-text">Annual checkups, vaccinations, and dental cleanings keep cats healthy. Spaying or neutering prevents disease and reduces overpopulation.</p>
+    </div>
+    <div class="care-item">
+      <span class="care-icon">🎮</span>
+      <h3 class="care-title">Enrichment</h3>
+      <p class="care-text">Interactive toys, climbing structures, window perches, and daily play sessions prevent boredom and behavioral issues in indoor cats.</p>
+    </div>
+    <div class="care-item">
+      <span class="care-icon">🛁</span>
+      <h3 class="care-title">Grooming</h3>
+      <p class="care-text">Regular brushing reduces hairballs and shedding. Long-haired breeds need daily grooming. Trim claws every 2–3 weeks.</p>
+    </div>
+    <div class="care-item">
+      <span class="care-icon">😴</span>
+      <h3 class="care-title">Rest & Space</h3>
+      <p class="care-text">Cats need quiet, safe sleeping spots away from noise. Multiple cats need separate spaces to avoid territorial stress.</p>
+    </div>
+    <div class="care-item">
+      <span class="care-icon">💬</span>
+      <h3 class="care-title">Social Bonds</h3>
+      <p class="care-text">Despite their independent reputation, cats form deep attachments. Daily interaction, gentle talk, and consistent routine build trust and reduce anxiety.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div>
+    <p class="footer-brand">MEWW</p>
+    <p class="footer-tagline">A dedicated universe for cat lovers. Discover breeds, learn care tips, and celebrate the mystery of these extraordinary animals.</p>
+  </div>
+  <div class="footer-col">
+    <h4>Explore</h4>
+    <ul>
+      <li><a href="#breeds">Breeds</a></li>
+      <li><a href="#stages">Life Stages</a></li>
+      <li><a href="#care">Care Guide</a></li>
+    </ul>
+  </div>
+  <div class="footer-col">
+    <h4>Learn</h4>
+    <ul>
+      <li><a href="#">Cat Behavior</a></li>
+      <li><a href="#">Nutrition Guide</a></li>
+      <li><a href="#">Health Tips</a></li>
+    </ul>
+  </div>
+</footer>
+<div class="footer-bottom">
+  <p>© 2026 MEWW — A Cat Universe</p>
+  <p>Made with ♥ for cats everywhere</p>
+</div>
+
+<script>
+  // Custom cursor
+  const cursor = document.getElementById('cursor');
+  const dot = document.getElementById('cursorDot');
+  document.addEventListener('mousemove', e => {
+    cursor.style.left = e.clientX + 'px';
+    cursor.style.top = e.clientY + 'px';
+    dot.style.left = e.clientX + 'px';
+    dot.style.top = e.clientY + 'px';
+  });
+  document.querySelectorAll('a, button, .breed-card, .stage-card, .care-item').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      cursor.style.transform = 'translate(-50%, -50%) scale(2)';
+      cursor.style.background = 'rgba(196,98,58,0.2)';
+    });
+    el.addEventListener('mouseleave', () => {
+      cursor.style.transform = 'translate(-50%, -50%) scale(1)';
+      cursor.style.background = 'transparent';
+    });
+  });
+
+  // Scroll reveal
+  const reveals = document.querySelectorAll('.reveal');
+  const observer = new IntersectionObserver((entries) => {
+    entries.forEach((entry, i) => {
+      if (entry.isIntersecting) {
+        setTimeout(() => entry.target.classList.add('visible'), i * 80);
+      }
+    });
+  }, { threshold: 0.1 });
+  reveals.forEach(el => observer.observe(el));
+
+  // Counter animation
+  const facts = document.querySelectorAll('.fact-number');
+  const factObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const el = entry.target;
+        const target = el.textContent;
+        const num = parseInt(target.replace(/[^0-9]/g, ''));
+        const suffix = target.replace(/[0-9]/g, '');
+        let current = 0;
+        const step = num / 60;
+        const timer = setInterval(() => {
+          current += step;
+          if (current >= num) { current = num; clearInterval(timer); }
+          el.textContent = Math.floor(current) + suffix;
+        }, 16);
+        factObserver.unobserve(el);
+      }
+    });
+  }, { threshold: 0.5 });
+  facts.forEach(el => factObserver.observe(el));
+</script>
+</body>
+</html>
