@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: #0d0d14;
+  color: #e2e8f0;
+  font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0d0d14;
+}
+::-webkit-scrollbar-thumb {
+  background: #252540;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3d3d60;
+}
+
+@layer components {
+  .card {
+    @apply bg-[#13131e] border border-[#252540] rounded-xl;
+  }
+
+  .btn-primary {
+    @apply bg-violet-700 hover:bg-violet-600 active:bg-violet-800
+           text-white font-medium px-5 py-2.5 rounded-lg
+           transition-all duration-150 disabled:opacity-40
+           disabled:cursor-not-allowed focus:outline-none
+           focus:ring-2 focus:ring-violet-500 focus:ring-offset-2
+           focus:ring-offset-[#0d0d14];
+  }
+
+  .btn-secondary {
+    @apply bg-[#1a1a2a] hover:bg-[#252540] border border-[#252540]
+           text-slate-300 font-medium px-5 py-2.5 rounded-lg
+           transition-all duration-150 focus:outline-none
+           focus:ring-2 focus:ring-violet-500 focus:ring-offset-2
+           focus:ring-offset-[#0d0d14];
+  }
+
+  .input {
+    @apply bg-[#1a1a2a] border border-[#252540] text-slate-200
+           rounded-lg px-3 py-2 text-sm outline-none
+           focus:border-violet-500 focus:ring-1 focus:ring-violet-500
+           transition-colors placeholder-slate-600 font-mono;
+  }
+}
