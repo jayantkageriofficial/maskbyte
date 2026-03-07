@@ -12,9 +12,10 @@ var RootCmd = &cobra.Command{
 	Long: `MaskByte creates a single file simultaneously valid as multiple formats:
 
   Always embedded:
-    ICO · MP4 · PNG
+    ICO · MP4
 
   Optional (add the corresponding flag):
+    PNG     --image   embed an image (PNG/JPEG/GIF/BMP/TIFF → RGBA PNG, max 256×256)
     HTML    --html    embed a web page
     PDF     --pdf     embed a PDF document
     ZIP     --zip     append a ZIP archive (also JAR, APK, DOCX, XLSX, EPUB, ODF)

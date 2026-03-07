@@ -147,6 +147,9 @@ func mergeZips(paths []string) ([]byte, error) {
 
 // fixZipOffsets patches all local-file-header offsets in the central directory
 // to account for the prefix bytes that precede the ZIP data in the output file.
+//
+// Delta is derived entirely from EOCD metadata so we never search for PK\x03\x04
+// in the prefix (which could contain those bytes coincidentally inside MP4 data).
 func fixZipOffsets(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -165,19 +168,31 @@ func fixZipOffsets(path string) error {
 		return fmt.Errorf("ZIP EOCD not found")
 	}
 
-	// The first local file header gives us the delta to add to all offsets.
-	lfhIdx := bytes.Index(data, []byte{0x50, 0x4b, 0x03, 0x04})
-	if lfhIdx < 0 {
-		return fmt.Errorf("ZIP local file header not found")
-	}
-	delta := lfhIdx
+	// EOCD layout (all LE):
+	//   +12  cdSize   uint32 — size of central directory
+	//   +16  cdOffset uint32 — offset of CD start (relative to start of file,
+	//                          but stored as relative to start of the ZIP when
+	//                          the archive was created, i.e. without prefix)
+	cdSize := int(binary.LittleEndian.Uint32(data[eocdIdx+12 : eocdIdx+16]))
+	cdOffset := int(binary.LittleEndian.Uint32(data[eocdIdx+16 : eocdIdx+20]))
 
-	// Patch central-directory offset in EOCD.
-	cdOff := int(binary.LittleEndian.Uint32(data[eocdIdx+16 : eocdIdx+20]))
-	binary.LittleEndian.PutUint32(data[eocdIdx+16:eocdIdx+20], uint32(cdOff+delta))
+	// The actual CD position in this file is immediately before the EOCD.
+	actualCD := eocdIdx - cdSize
+	if actualCD < 0 {
+		return fmt.Errorf("ZIP central directory position out of range")
+	}
+
+	// delta is how many bytes of prefix precede the ZIP data.
+	delta := actualCD - cdOffset
+	if delta == 0 {
+		return nil // offsets already correct
+	}
+
+	// Patch CD offset in EOCD.
+	binary.LittleEndian.PutUint32(data[eocdIdx+16:eocdIdx+20], uint32(actualCD))
 
 	// Patch each central-directory entry's local-header offset.
-	pos := cdOff + delta
+	pos := actualCD
 	for pos+46 <= len(data) && bytes.Equal(data[pos:pos+4], []byte{0x50, 0x4b, 0x01, 0x02}) {
 		lhOff := int(binary.LittleEndian.Uint32(data[pos+42 : pos+46]))
 		binary.LittleEndian.PutUint32(data[pos+42:pos+46], uint32(lhOff+delta))
@@ -410,7 +425,10 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		}
 	}()
 
-	total := 3 // always: convert, encode, build+assemble
+	total := 2 // always: re-encode media, build+assemble
+	if cfg.Image != "" {
+		total++ // convert image
+	}
 	if cfg.PDFPath != "" {
 		total++
 	}
@@ -442,18 +460,23 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		extra = string(b)
 	}
 
-	// ── 1. Image → RGBA PNG ───────────────────────────────────────────────────
-	step("Converting image to RGBA PNG…")
-	imgW, imgH, err := convertToRGBAPNG(cfg.Image, tmp+".png")
-	if err != nil {
-		return err
-	}
-	if imgW > 256 || imgH > 256 {
-		return fmt.Errorf("image %dx%d exceeds ICO maximum of 256×256 — resize first", imgW, imgH)
-	}
-	pngData, err := os.ReadFile(tmp + ".png")
-	if err != nil {
-		return fmt.Errorf("read png: %w", err)
+	// ── 1. Image → RGBA PNG (optional) ───────────────────────────────────────
+	var pngData []byte
+	imgW, imgH := 0, 0
+	if cfg.Image != "" {
+		step("Converting image to RGBA PNG…")
+		var err error
+		imgW, imgH, err = convertToRGBAPNG(cfg.Image, tmp+".png")
+		if err != nil {
+			return err
+		}
+		if imgW > 256 || imgH > 256 {
+			return fmt.Errorf("image %dx%d exceeds ICO maximum of 256×256 — resize first", imgW, imgH)
+		}
+		pngData, err = os.ReadFile(tmp + ".png")
+		if err != nil {
+			return fmt.Errorf("read png: %w", err)
+		}
 	}
 
 	// ── 2. Media → normalised MP4 ────────────────────────────────────────────
@@ -475,43 +498,43 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("ffprobe parse: %w", err)
 	}
 
+	var encErr error
 	if len(probe.Streams) > 0 {
-		err = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
+		encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
 			"-c:v", "libx264", "-strict", "-2", "-preset", "slow",
 			"-pix_fmt", "yuv420p",
 			"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
 			"-f", "mp4", tmp+"0.mp4",
 		)
 	} else {
-		err = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
+		encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
 			"-c:a", "aac", "-b:a", "192k", tmp+"0.mp4",
 		)
 	}
-	if err != nil {
-		return fmt.Errorf("ffmpeg: %w", err)
+	if encErr != nil {
+		return fmt.Errorf("ffmpeg: %w", encErr)
 	}
 
 	// ── 3. Build polyglot header + assemble file ───────────────────────────────
 	step("Building polyglot header and assembling file…")
 
-	// The header is 288 bytes, used as the replacement ftyp atom.
+	// The header is 288 bytes used as the replacement ftyp atom.
 	//
-	// Layout overview:
-	//   [0-1]   ICO reserved = 0x0000
-	//   [2]     ICO type low byte = 1 (icon)
-	//   [3]     bithack: set to 32 so atom size reads 0x120=288; zeroed in the
-	//             final file so ICO type = LE(1,0) = 1 and the second ftyp at
-	//             byte 256 becomes visible to the MP4 parser.
-	//   [4-7]   "ftyp" initially (for mp4edit pass 1); overwritten with ICO
-	//             image count = LE(1,0,0,0) before pass 3.
-	//             NOTE: overwriting [4:8] also zeros [6] and [7], so ICO
-	//             width/height MUST be set AFTER that copy (see phase 2 below).
-	//   [6]     ICO image width  (0 ≡ 256) — set in phase 2
-	//   [7]     ICO image height (0 ≡ 256) — set in phase 2
-	//   [10]    ICO planes low byte = 1
-	//   [12]    ICO bit depth low byte = 32
-	//   [14-17] ICO image data size (LE uint32)
-	//   [18-21] ICO image data offset (LE uint32) — patched after final write
+	// Layout:
+	//   [0-1]    ICO reserved = 0x0000
+	//   [2]      ICO type low byte = 1 (icon)
+	//   [3]      bithack = 32: atom size reads 0x120 = 288 during mp4edit passes;
+	//              zeroed in final file so ICO type = LE(1,0) = 1 and the second
+	//              ftyp at byte 256 becomes visible to the MP4 parser.
+	//   [4-7]    "ftyp" (pass 1); overwritten in phase 2 with ICO image count.
+	//              NOTE: this copy also zeroes [6] and [7], so width/height
+	//              MUST be written AFTER it (see phase 2).
+	//   [6]      ICO image width  (0 ≡ 256) — only when image is present
+	//   [7]      ICO image height (0 ≡ 256) — only when image is present
+	//   [10]     ICO planes low byte = 1    — only when image is present
+	//   [12]     ICO bit depth low byte = 32 — only when image is present
+	//   [14-17]  ICO image data size (LE u32) — only when image is present
+	//   [18-21]  ICO image data offset (LE u32) — patched after final write
 	//   [22-239] dead space: extra | "<!--" | optional PDF stream header
 	//   [240-255] MP4 brand list ("isomiso2avc1mp41")
 	//   [256-287] second ftyp atom (isom/iso2/avc1/mp41)
@@ -520,7 +543,7 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// Phase 1: minimal setup for mp4edit pass 1.
 	hdr[2] = 1  // ICO type byte
-	hdr[3] = 32 // bithack: atom size = 0x00000120 = 288
+	hdr[3] = 32 // bithack: makes MP4 atom size = 288
 	copy(hdr[4:8], "ftyp")
 	copy(hdr[256:], []byte{
 		0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70,
@@ -540,8 +563,9 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("mp4edit pass 1: %w", err)
 	}
 
-	// Build skip atom: [optional HTML wrapper] + [PNG data].
-	// HTML is wrapped in a comment so it stays invisible when viewed as MP4.
+	// mp4edit pass 2 (optional): insert skip atom when there is HTML or PNG.
+	// The skip atom carries: [optional HTML comment wrapper] + [PNG bytes].
+	prevMP4 := tmp + "1.mp4" // input for the final ftyp-replace pass
 	htmlWrap := ""
 	if cfg.HTMLPath != "" {
 		hb, err := os.ReadFile(cfg.HTMLPath)
@@ -551,35 +575,44 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		htmlWrap = "--><style>body{font-size:0}</style>" +
 			"<div style=\"font-size:initial\">" + string(hb) + "</div><!--"
 	}
-	skipPayload := append([]byte(htmlWrap), pngData...)
-	skipAtom := make([]byte, 8+len(skipPayload))
-	copy(skipAtom[0:4], u32BE(uint32(8+len(skipPayload))))
-	copy(skipAtom[4:8], "skip")
-	copy(skipAtom[8:], skipPayload)
+	if cfg.HTMLPath != "" || cfg.Image != "" {
+		skipPayload := append([]byte(htmlWrap), pngData...)
+		skipAtom := make([]byte, 8+len(skipPayload))
+		copy(skipAtom[0:4], u32BE(uint32(8+len(skipPayload))))
+		copy(skipAtom[4:8], "skip")
+		copy(skipAtom[8:], skipPayload)
 
-	if err := os.WriteFile(tmp+".atom", skipAtom, 0644); err != nil {
-		return err
-	}
-	if err := runCmd(cfg.Verbose, "./mp4edit",
-		"--insert", "skip:"+tmp+".atom",
-		tmp+"1.mp4", tmp+"2.mp4",
-	); err != nil {
-		return fmt.Errorf("mp4edit pass 2: %w", err)
+		if err := os.WriteFile(tmp+".atom", skipAtom, 0644); err != nil {
+			return err
+		}
+		if err := runCmd(cfg.Verbose, "./mp4edit",
+			"--insert", "skip:"+tmp+".atom",
+			tmp+"1.mp4", tmp+"2.mp4",
+		); err != nil {
+			return fmt.Errorf("mp4edit pass 2: %w", err)
+		}
+		prevMP4 = tmp + "2.mp4"
 	}
 
-	// Phase 2: finalise header before pass 3.
-	// copy(hdr[4:8], ...) zeros bytes 6 and 7, so set ICO directory
-	// entry fields AFTER this line.
-	copy(hdr[4:8], []byte{1, 0, 0, 0})     // ICO image count = 1
-	hdr[6] = byte(imgW % 256)              // ICO width  (0 ≡ 256)
-	hdr[7] = byte(imgH % 256)             // ICO height (0 ≡ 256)
-	// [8]  color count = 0 (no palette; PNG handles color internally)
-	// [9]  reserved   = 0
-	hdr[10] = 1                            // planes = 1
-	hdr[12] = 32                           // bit depth = 32 bpp
-	copy(hdr[14:18], u32LE(uint32(len(pngData)))) // image data size
-	// hdr[18:22] = image data offset — left as 0 here; patched in-place
-	// after the final output is written (scanning for PNG magic).
+	// Phase 2: finalise header before final ftyp-replace pass.
+	//
+	// copy(hdr[4:8], ...) zeros bytes [6] and [7], so ICO directory fields
+	// that live there MUST be written after this line.
+	if cfg.Image != "" {
+		// ICO image count = 1
+		copy(hdr[4:8], []byte{1, 0, 0, 0})
+		hdr[6] = byte(imgW % 256) // width  (0 ≡ 256)
+		hdr[7] = byte(imgH % 256) // height (0 ≡ 256)
+		// [8]  color count = 0 (no palette)
+		// [9]  reserved   = 0
+		hdr[10] = 1  // planes = 1
+		hdr[12] = 32 // bit depth = 32 bpp
+		copy(hdr[14:18], u32LE(uint32(len(pngData)))) // image data size
+		// [18-21] image data offset — patched in-place after final write
+	} else {
+		// No image: ICO count = 0 (valid empty ICO), directory entry zeroed.
+		copy(hdr[4:8], []byte{0, 0, 0, 0})
+	}
 
 	copy(hdr[240:256], "isomiso2avc1mp41") // MP4 brand list in dead space
 
@@ -593,8 +626,7 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// PDF: inject stream object header into dead space.
 	var pdfData []byte
-	var streamLengthOffset int
-	var streamLengthWidth int
+	var streamLengthOffset, streamLengthWidth int
 
 	if cfg.PDFPath != "" {
 		pdfData, err = os.ReadFile(cfg.PDFPath)
@@ -618,20 +650,20 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			return fmt.Errorf("PDF stream header won't fit in ftyp dead space (%d bytes needed, max %d)",
 				len(streamHdr), 240-free)
 		}
-		streamLengthOffset = free + 19 // offset of the placeholder number within hdr
+		streamLengthOffset = free + 19
 		streamLengthWidth = lenWidth
 		copy(hdr[free:], []byte(streamHdr))
 		free += len(streamHdr)
 	}
-	_ = free // cursor is no longer needed after this point
+	_ = free
 
-	// mp4edit pass 3: write final output.
+	// Final mp4edit pass: replace ftyp with the completed header.
 	if err := os.WriteFile(tmp+".atom", hdr, 0644); err != nil {
 		return err
 	}
 	if err := runCmd(cfg.Verbose, "./mp4edit",
 		"--replace", "ftyp:"+tmp+".atom",
-		tmp+"2.mp4", cfg.Output,
+		prevMP4, cfg.Output,
 	); err != nil {
 		return fmt.Errorf("mp4edit final: %w", err)
 	}
@@ -668,9 +700,8 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// ── Patch ICO PNG offset ───────────────────────────────────────────────────
 	// Scan the final output for the actual PNG magic position and write it into
-	// the ICO directory entry. This is robust against any layout changes that
-	// mp4edit may introduce (padding, atom reordering, etc.).
-	{
+	// the ICO directory entry. Robust against any mp4edit layout changes.
+	if cfg.Image != "" {
 		outputData, err := os.ReadFile(cfg.Output)
 		if err != nil {
 			return fmt.Errorf("read output for PNG offset patch: %w", err)
