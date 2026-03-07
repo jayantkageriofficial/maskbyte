@@ -14,12 +14,13 @@ var RootCmd = &cobra.Command{
   Always embedded:
     ICO · MP4
 
-  Optional (add the corresponding flag):
-    PNG     --image   embed an image (PNG/JPEG/GIF/BMP/TIFF → RGBA PNG, max 256×256)
-    HTML    --html    embed a web page
-    PDF     --pdf     embed a PDF document
-    ZIP     --zip     append a ZIP archive (also JAR, APK, DOCX, XLSX, EPUB, ODF)
-    TAR     --tar     append a TAR archive
+  Optional flags:
+    --image   embed an image as PNG/ICO (PNG, JPEG, GIF, BMP, TIFF; max 256×256)
+    --media   video or audio source (silent 1s placeholder used if omitted)
+    --html    embed a web page
+    --pdf     embed a PDF document
+    --zip     append a ZIP archive (also JAR, APK, DOCX, XLSX, EPUB, ODF)
+    --tar     append a TAR archive
 
   Raw append:
     Any extra positional arguments are appended as raw binary data.
