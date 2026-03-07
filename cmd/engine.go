@@ -11,11 +11,10 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	imagedraw "image/draw"
+	"image/draw"
 	_ "image/jpeg"
 	"image/png"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +22,6 @@ import (
 	"strings"
 
 	iconico "github.com/mat/besticon/ico"
-	xdraw "golang.org/x/image/draw"
 )
 
 // pngMagic is the 8-byte PNG file signature.
@@ -102,31 +100,9 @@ func convertToRGBAPNG(src, dst string) (width, height int, err error) {
 	bounds := img.Bounds()
 	width, height = bounds.Dx(), bounds.Dy()
 
-	// Automatically downscale oversized images to fit within ICO limits
-	// (max 256×256), preserving aspect ratio.
-	const maxICOSize = 256
-	if width > maxICOSize || height > maxICOSize {
-		scale := math.Min(float64(maxICOSize)/float64(width), float64(maxICOSize)/float64(height))
-		newW := int(math.Round(float64(width) * scale))
-		newH := int(math.Round(float64(height) * scale))
-		if newW < 1 {
-			newW = 1
-		}
-		if newH < 1 {
-			newH = 1
-		}
-
-		dstImg := image.NewNRGBA(image.Rect(0, 0, newW, newH))
-		xdraw.CatmullRom.Scale(dstImg, dstImg.Bounds(), img, bounds, xdraw.Over, nil)
-		img = dstImg
-
-		bounds = img.Bounds()
-		width, height = bounds.Dx(), bounds.Dy()
-	}
-
 	rgba := image.NewNRGBA(bounds)
-	imagedraw.Draw(rgba, bounds, image.NewUniform(color.Transparent), image.Point{}, imagedraw.Src)
-	imagedraw.Draw(rgba, bounds, img, bounds.Min, imagedraw.Over)
+	draw.Draw(rgba, bounds, image.NewUniform(color.Transparent), image.Point{}, draw.Src)
+	draw.Draw(rgba, bounds, img, bounds.Min, draw.Over)
 
 	outFile, err := os.Create(dst)
 	if err != nil {
@@ -520,6 +496,9 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		imgW, imgH, err = convertToRGBAPNG(cfg.Image, tmp+".png")
 		if err != nil {
 			return err
+		}
+		if imgW > 256 || imgH > 256 {
+			return fmt.Errorf("image %dx%d exceeds ICO maximum of 256×256 — resize first", imgW, imgH)
 		}
 		pngData, err = os.ReadFile(tmp + ".png")
 		if err != nil {

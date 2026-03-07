@@ -23,7 +23,7 @@ Both --image and --media are optional:
   - If --image is omitted, no PNG/ICO image is embedded.
 
 Supported image formats: PNG, JPEG, GIF, BMP, TIFF, ICO (converted to RGBA PNG internally).
-Images larger than 256×256 are automatically downscaled to fit ICO limits.
+Image must be 256×256 pixels or smaller for ICO compatibility.
 
 Examples:
   maskbyte generate out.mp4
