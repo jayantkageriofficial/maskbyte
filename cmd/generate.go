@@ -14,14 +14,21 @@ import (
 var generateCmd = &cobra.Command{
 	Use:   "generate <output> <image> <video|audio> [appendable...]",
 	Short: "Generate a polyglot file",
-	Long: `Generate a single file that is simultaneously valid as ICO, MP4, and PNG.
-Optionally embed HTML, PDF, and/or ZIP with the corresponding flags.
+	Long: `Generate a single file simultaneously valid as ICO, MP4, and PNG.
+Optionally embed HTML, PDF, ZIP, and/or TAR with the corresponding flags.
+Any positional arguments after <video|audio> are appended as raw binary data.
+
+Supported image formats: PNG, JPEG, GIF, BMP, TIFF (converted to RGBA PNG internally).
+Image must be 256×256 pixels or smaller for ICO compatibility.
 
 Examples:
   maskbyte generate out.mp4 icon.png video.mp4
+  maskbyte generate out.mp4 icon.png audio.mp3
   maskbyte generate out.mp4 icon.png video.mp4 --pdf doc.pdf
   maskbyte generate out.mp4 icon.png video.mp4 --html page.html --pdf doc.pdf
-  maskbyte generate out.mp4 icon.png video.mp4 --zip a.zip --zip b.zip`,
+  maskbyte generate out.mp4 icon.png video.mp4 --zip a.zip --zip b.zip
+  maskbyte generate out.mp4 icon.png video.mp4 --tar archive.tar
+  maskbyte generate out.mp4 icon.png video.mp4 --zip bundle.zip --tar data.tar`,
 
 	Args: func(cmd *cobra.Command, args []string) error {
 		if len(args) < 3 {
@@ -39,11 +46,12 @@ Examples:
 		htmlPath, _ := cmd.Flags().GetString("html")
 		pdfPath, _ := cmd.Flags().GetString("pdf")
 		zipPaths, _ := cmd.Flags().GetStringArray("zip")
+		tarPaths, _ := cmd.Flags().GetStringArray("tar")
 		extraPath, _ := cmd.Flags().GetString("extra")
 		verbose, _ := cmd.Flags().GetBool("verbose")
 		keepTmp, _ := cmd.Flags().GetBool("keep-tmp")
 
-		// Validate required input files exist
+		// Validate required inputs exist.
 		for _, check := range []struct{ label, path string }{
 			{"image", image}, {"media", media},
 		} {
@@ -65,8 +73,13 @@ Examples:
 				return fmt.Errorf("--zip file not found: %s", z)
 			}
 		}
+		for _, t := range tarPaths {
+			if _, err := os.Stat(t); err != nil {
+				return fmt.Errorf("--tar file not found: %s", t)
+			}
+		}
 
-		// Print summary header
+		// Build format list for display.
 		formats := []string{"ICO", "MP4", "PNG"}
 		if htmlPath != "" {
 			formats = append(formats, "HTML")
@@ -77,6 +90,10 @@ Examples:
 		if len(zipPaths) > 0 {
 			formats = append(formats, "ZIP")
 		}
+		if len(tarPaths) > 0 {
+			formats = append(formats, "TAR")
+		}
+
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, "  MaskByte — polyglot generator")
 		fmt.Fprintln(os.Stderr, "  ─────────────────────────────")
@@ -94,6 +111,7 @@ Examples:
 			HTMLPath:    htmlPath,
 			PDFPath:     pdfPath,
 			ZipPaths:    zipPaths,
+			TarPaths:    tarPaths,
 			ExtraPath:   extraPath,
 			Appendables: appendables,
 			Verbose:     verbose,
@@ -124,8 +142,9 @@ func init() {
 	f := generateCmd.Flags()
 	f.StringP("html", "H", "", "Path to HTML file to embed")
 	f.StringP("pdf", "p", "", "Path to PDF file to embed")
-	f.StringArrayP("zip", "z", nil, "Path to ZIP archive to append (repeatable)")
-	f.StringP("extra", "e", "", "Path to short (<190 byte) binary to embed in header")
+	f.StringArrayP("zip", "z", nil, "Path to ZIP archive to append (repeatable; also accepts JAR, APK, DOCX, XLSX, EPUB, ODF)")
+	f.StringArrayP("tar", "t", nil, "Path to TAR archive to append (repeatable)")
+	f.StringP("extra", "e", "", "Path to short (<190 byte) binary to embed in header dead space")
 	f.BoolP("verbose", "v", false, "Show ffmpeg/mp4edit output")
 	f.Bool("keep-tmp", false, "Keep intermediate temp files (for debugging)")
 }

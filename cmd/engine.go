@@ -1,7 +1,7 @@
 package cmd
 
 // engine.go — polyglot file generator core
-// Produces a single file valid as: ICO + MP4 + PNG [+ HTML] [+ PDF] [+ ZIP]
+// Produces a single file valid as: ICO + MP4 + PNG [+ HTML] [+ PDF] [+ ZIP] [+ TAR]
 
 import (
 	"archive/zip"
@@ -21,6 +21,9 @@ import (
 	"strings"
 )
 
+// pngMagic is the 8-byte PNG file signature.
+var pngMagic = []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+
 // ─────────────────────────────────────────────────────────────
 //  Byte helpers
 // ─────────────────────────────────────────────────────────────
@@ -35,14 +38,6 @@ func u32BE(n uint32) []byte {
 	b := make([]byte, 4)
 	binary.BigEndian.PutUint32(b, n)
 	return b
-}
-
-func findBytes(haystack, needle []byte, start int) int {
-	idx := bytes.Index(haystack[start:], needle)
-	if idx < 0 {
-		return -1
-	}
-	return start + idx
 }
 
 func padLeft(s string, n int) string {
@@ -73,32 +68,34 @@ func runCapture(args ...string) ([]byte, error) {
 //  Image conversion — pure Go, no ImageMagick required
 // ─────────────────────────────────────────────────────────────
 
-func convertToRGBAPNG(src, dst string) error {
+// convertToRGBAPNG converts any supported image format to an RGBA PNG.
+// Returns the image width and height in pixels.
+func convertToRGBAPNG(src, dst string) (width, height int, err error) {
 	f, err := os.Open(src)
 	if err != nil {
-		return fmt.Errorf("open image: %w", err)
+		return 0, 0, fmt.Errorf("open image: %w", err)
 	}
 	defer f.Close()
 
 	img, _, err := image.Decode(f)
 	if err != nil {
-		return fmt.Errorf("decode image: %w", err)
+		return 0, 0, fmt.Errorf("decode image: %w", err)
 	}
 
 	bounds := img.Bounds()
-	rgba := image.NewNRGBA(bounds)
+	width, height = bounds.Dx(), bounds.Dy()
 
-	// Fill transparent first, then composite — preserves alpha for any input type
+	rgba := image.NewNRGBA(bounds)
 	draw.Draw(rgba, bounds, image.NewUniform(color.Transparent), image.Point{}, draw.Src)
 	draw.Draw(rgba, bounds, img, bounds.Min, draw.Over)
 
 	outFile, err := os.Create(dst)
 	if err != nil {
-		return fmt.Errorf("create png: %w", err)
+		return 0, 0, fmt.Errorf("create png: %w", err)
 	}
 	defer outFile.Close()
 
-	return png.Encode(outFile, rgba)
+	return width, height, png.Encode(outFile, rgba)
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -148,12 +145,15 @@ func mergeZips(paths []string) ([]byte, error) {
 	return buf.Bytes(), w.Close()
 }
 
+// fixZipOffsets patches all local-file-header offsets in the central directory
+// to account for the prefix bytes that precede the ZIP data in the output file.
 func fixZipOffsets(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 
+	// Locate End-of-Central-Directory record (search backwards).
 	eocdIdx := -1
 	for i := len(data) - 22; i >= 0; i-- {
 		if bytes.Equal(data[i:i+4], []byte{0x50, 0x4b, 0x05, 0x06}) {
@@ -165,15 +165,18 @@ func fixZipOffsets(path string) error {
 		return fmt.Errorf("ZIP EOCD not found")
 	}
 
+	// The first local file header gives us the delta to add to all offsets.
 	lfhIdx := bytes.Index(data, []byte{0x50, 0x4b, 0x03, 0x04})
 	if lfhIdx < 0 {
 		return fmt.Errorf("ZIP local file header not found")
 	}
 	delta := lfhIdx
 
+	// Patch central-directory offset in EOCD.
 	cdOff := int(binary.LittleEndian.Uint32(data[eocdIdx+16 : eocdIdx+20]))
 	binary.LittleEndian.PutUint32(data[eocdIdx+16:eocdIdx+20], uint32(cdOff+delta))
 
+	// Patch each central-directory entry's local-header offset.
 	pos := cdOff + delta
 	for pos+46 <= len(data) && bytes.Equal(data[pos:pos+4], []byte{0x50, 0x4b, 0x01, 0x02}) {
 		lhOff := int(binary.LittleEndian.Uint32(data[pos+42 : pos+46]))
@@ -185,6 +188,21 @@ func fixZipOffsets(path string) error {
 	}
 
 	return os.WriteFile(path, data, 0644)
+}
+
+// appendBytes opens path for appending and writes all data slices.
+func appendBytes(path string, chunks ...[]byte) error {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return err
+	}
+	for _, chunk := range chunks {
+		if _, err = f.Write(chunk); err != nil {
+			f.Close()
+			return err
+		}
+	}
+	return f.Close()
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -201,23 +219,19 @@ func fixZipOffsets(path string) error {
 
 // detectPDFType returns "table" for plain xref, "stream" for xref streams.
 func detectPDFType(data []byte) string {
-	// Plain xref: the keyword "xref" appears as a standalone line
-	if idx := bytes.Index(data, []byte("\nxref\n")); idx >= 0 {
+	if bytes.Contains(data, []byte("\nxref\n")) {
 		return "table"
 	}
 	if bytes.HasPrefix(data, []byte("xref")) {
 		return "table"
 	}
-	// xref stream: no plain "xref" but has "/XRef" inside an object
 	if bytes.Contains(data, []byte("/XRef")) {
 		return "stream"
 	}
-	// fallback: try plain table parse anyway
 	return "table"
 }
 
 // normalizePDF converts a PDF to plain xref format using ghostscript.
-// Returns the normalised bytes or an error if gs is not available.
 func normalizePDF(srcPath, tmpPrefix string) ([]byte, error) {
 	outPath := tmpPrefix + "_norm.pdf"
 	err := runCmd(false,
@@ -238,43 +252,36 @@ func patchPDF(pdfData []byte, delta int) ([]byte, error) {
 	out := make([]byte, len(pdfData))
 	copy(out, pdfData)
 
-	// ── Find the LAST startxref (PDFs can have multiple revisions) ────────────
-	// We work from the end backwards to find the final startxref.
 	lastSxref := bytes.LastIndex(out, []byte("startxref"))
 	if lastSxref < 0 {
 		return nil, fmt.Errorf("startxref not found in PDF")
 	}
 
-	// ── Find ALL xref tables and patch each one ───────────────────────────────
+	// Patch all xref tables found in the file.
 	searchFrom := 0
 	for {
-		// Find next plain "xref" keyword
 		idx := bytes.Index(out[searchFrom:], []byte("\nxref"))
 		if idx < 0 {
 			break
 		}
-		xrefStart := searchFrom + idx + 1 // +1 to skip the \n
+		xrefStart := searchFrom + idx + 1
 
-		// Find where this xref section ends (at "trailer" keyword)
 		trailerIdx := bytes.Index(out[xrefStart:], []byte("trailer"))
 		if trailerIdx < 0 {
 			break
 		}
 		trailerAbs := xrefStart + trailerIdx
 
-		// Parse and patch entries between xrefStart+4 and trailerAbs
 		patchXrefSection(out, xrefStart+4, trailerAbs, delta)
 
-		// Also patch /Prev offset in the trailer dict if present
 		trailerEnd := bytes.Index(out[trailerAbs:], []byte("startxref"))
 		if trailerEnd >= 0 {
 			patchTrailerPrev(out, trailerAbs, trailerAbs+trailerEnd, delta)
 		}
-
-		searchFrom = trailerAbs + 7 // move past "trailer"
+		searchFrom = trailerAbs + 7
 	}
 
-	// ── Patch the final startxref value ──────────────────────────────────────
+	// Patch the final startxref value.
 	afterSx := lastSxref + len("startxref")
 	for afterSx < len(out) && (out[afterSx] == '\n' || out[afterSx] == '\r' || out[afterSx] == ' ') {
 		afterSx++
@@ -289,25 +296,21 @@ func patchPDF(pdfData []byte, delta int) ([]byte, error) {
 			string(out[afterSx:afterSx+valEnd]), err)
 	}
 
-	// Replace tail: everything from lastSxref onwards
 	newTail := fmt.Sprintf("startxref\n%d\n%%%%EOF\n", sxVal+delta)
 	out = append(out[:lastSxref], []byte(newTail)...)
-
 	return out, nil
 }
 
-// patchXrefSection patches all in-use xref entries in the range [start, end).
+// patchXrefSection patches all in-use xref entries in the byte range [start, end).
 func patchXrefSection(data []byte, start, end, delta int) {
 	pos := start
 	for pos < end {
-		// Skip blank lines and whitespace
 		for pos < end && (data[pos] == '\n' || data[pos] == '\r' || data[pos] == ' ' || data[pos] == '\t') {
 			pos++
 		}
 		if pos >= end {
 			break
 		}
-
 		lineEnd := bytes.IndexByte(data[pos:end], '\n')
 		if lineEnd < 0 {
 			lineEnd = end - pos
@@ -317,23 +320,16 @@ func patchXrefSection(data []byte, start, end, delta int) {
 		pos += lineEnd + 1
 
 		if len(parts) == 2 {
-			// Subsection header: "firstObj count"
 			count, err := strconv.Atoi(parts[1])
 			if err != nil {
 				continue
 			}
-			// Each entry is exactly 20 bytes
 			for i := 0; i < count; i++ {
-				if pos+20 > end+20 { // allow slight overrun for last entry
-					break
-				}
 				if pos+20 > len(data) {
 					break
 				}
 				// Entry format: "nnnnnnnnnn ggggg n EOL" (20 bytes)
-				// Check byte 17: 'n' = in-use, 'f' = free
-				entryFlag := data[pos+17]
-				if entryFlag == 'n' {
+				if data[pos+17] == 'n' {
 					offStr := strings.TrimSpace(string(data[pos : pos+10]))
 					offVal, err := strconv.Atoi(offStr)
 					if err == nil && offVal > 0 {
@@ -343,7 +339,6 @@ func patchXrefSection(data []byte, start, end, delta int) {
 				pos += 20
 			}
 		}
-		// lines with other counts (1 part, 3+ parts) are skipped
 	}
 }
 
@@ -354,7 +349,6 @@ func patchTrailerPrev(data []byte, start, end, delta int) {
 	if prevIdx < 0 {
 		return
 	}
-	// /Prev <number>  or  /Prev<number>
 	afterPrev := prevIdx + 5
 	for afterPrev < len(section) && (section[afterPrev] == ' ' || section[afterPrev] == '\t') {
 		afterPrev++
@@ -371,7 +365,6 @@ func patchTrailerPrev(data []byte, start, end, delta int) {
 		return
 	}
 	newVal := strconv.Itoa(val + delta)
-	// Pad with spaces to maintain same length (avoid shifting bytes)
 	for len(newVal) < numEnd-afterPrev {
 		newVal = newVal + " "
 	}
@@ -389,6 +382,7 @@ type GenerateConfig struct {
 	HTMLPath    string
 	PDFPath     string
 	ZipPaths    []string
+	TarPaths    []string
 	ExtraPath   string
 	Appendables []string
 	Verbose     bool
@@ -410,17 +404,23 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		}
 		for _, f := range []string{
 			tmp + ".png", tmp + ".atom",
-			tmp + "0.mp4", tmp + "1.mp4", tmp + "2.mp4", tmp + ".zip",
+			tmp + "0.mp4", tmp + "1.mp4", tmp + "2.mp4",
 		} {
 			os.Remove(f)
 		}
 	}()
 
-	total := 4
+	total := 3 // always: convert, encode, build+assemble
 	if cfg.PDFPath != "" {
 		total++
 	}
+	if len(cfg.Appendables) > 0 {
+		total++
+	}
 	if len(cfg.ZipPaths) > 0 {
+		total++
+	}
+	if len(cfg.TarPaths) > 0 {
 		total++
 	}
 	s := 1
@@ -444,8 +444,12 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// ── 1. Image → RGBA PNG ───────────────────────────────────────────────────
 	step("Converting image to RGBA PNG…")
-	if err := convertToRGBAPNG(cfg.Image, tmp+".png"); err != nil {
+	imgW, imgH, err := convertToRGBAPNG(cfg.Image, tmp+".png")
+	if err != nil {
 		return err
+	}
+	if imgW > 256 || imgH > 256 {
+		return fmt.Errorf("image %dx%d exceeds ICO maximum of 256×256 — resize first", imgW, imgH)
 	}
 	pngData, err := os.ReadFile(tmp + ".png")
 	if err != nil {
@@ -487,19 +491,37 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("ffmpeg: %w", err)
 	}
 
-	// ── 3. Build ICO/MP4/PDF header (288 bytes) ───────────────────────────────
+	// ── 3. Build polyglot header + assemble file ───────────────────────────────
 	step("Building polyglot header and assembling file…")
+
+	// The header is 288 bytes, used as the replacement ftyp atom.
+	//
+	// Layout overview:
+	//   [0-1]   ICO reserved = 0x0000
+	//   [2]     ICO type low byte = 1 (icon)
+	//   [3]     bithack: set to 32 so atom size reads 0x120=288; zeroed in the
+	//             final file so ICO type = LE(1,0) = 1 and the second ftyp at
+	//             byte 256 becomes visible to the MP4 parser.
+	//   [4-7]   "ftyp" initially (for mp4edit pass 1); overwritten with ICO
+	//             image count = LE(1,0,0,0) before pass 3.
+	//             NOTE: overwriting [4:8] also zeros [6] and [7], so ICO
+	//             width/height MUST be set AFTER that copy (see phase 2 below).
+	//   [6]     ICO image width  (0 ≡ 256) — set in phase 2
+	//   [7]     ICO image height (0 ≡ 256) — set in phase 2
+	//   [10]    ICO planes low byte = 1
+	//   [12]    ICO bit depth low byte = 32
+	//   [14-17] ICO image data size (LE uint32)
+	//   [18-21] ICO image data offset (LE uint32) — patched after final write
+	//   [22-239] dead space: extra | "<!--" | optional PDF stream header
+	//   [240-255] MP4 brand list ("isomiso2avc1mp41")
+	//   [256-287] second ftyp atom (isom/iso2/avc1/mp41)
 
 	hdr := make([]byte, 288)
 
-	// ICO signature: bytes 0-3
-	hdr[2] = 1 // type=1 (icon)
-	// bytes 4-7 = "ftyp" (MP4 atom name) — cleared later to become ICO count=1
+	// Phase 1: minimal setup for mp4edit pass 1.
+	hdr[2] = 1  // ICO type byte
+	hdr[3] = 32 // bithack: atom size = 0x00000120 = 288
 	copy(hdr[4:8], "ftyp")
-	// byte 3 = 32 extends the atom so the second ftyp at byte 256 is inside it
-	hdr[3] = 32
-
-	// Second ftyp atom at byte 256 (split off by bithack later)
 	copy(hdr[256:], []byte{
 		0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70,
 		0x69, 0x73, 0x6f, 0x6d, 0x00, 0x00, 0x02, 0x00,
@@ -507,11 +529,7 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		0x61, 0x76, 0x63, 0x31, 0x6d, 0x70, 0x34, 0x31,
 	})
 
-	// ICO image entry: bit depth and data size
-	hdr[12] = 32
-	copy(hdr[14:18], u32LE(uint32(len(pngData))))
-
-	// mp4edit pass 1: replace ftyp to normalise layout
+	// mp4edit pass 1: replace ftyp to normalise layout.
 	if err := os.WriteFile(tmp+".atom", hdr, 0644); err != nil {
 		return err
 	}
@@ -522,7 +540,8 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("mp4edit pass 1: %w", err)
 	}
 
-	// Build skip atom: optional HTML wrapper + PNG data
+	// Build skip atom: [optional HTML wrapper] + [PNG data].
+	// HTML is wrapped in a comment so it stays invisible when viewed as MP4.
 	htmlWrap := ""
 	if cfg.HTMLPath != "" {
 		hb, err := os.ReadFile(cfg.HTMLPath)
@@ -548,24 +567,23 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("mp4edit pass 2: %w", err)
 	}
 
-	// Read assembled MP4 to find exact PNG byte offset
-	mp4Bytes, err := os.ReadFile(tmp + "2.mp4")
-	if err != nil {
-		return fmt.Errorf("read mp4: %w", err)
-	}
-	skipIdx := findBytes(mp4Bytes, skipAtom[:8], 0)
-	if skipIdx < 0 {
-		return fmt.Errorf("skip atom not found in assembled MP4")
-	}
-	pngOffset := skipIdx + 8 + len(htmlWrap)
+	// Phase 2: finalise header before pass 3.
+	// copy(hdr[4:8], ...) zeros bytes 6 and 7, so set ICO directory
+	// entry fields AFTER this line.
+	copy(hdr[4:8], []byte{1, 0, 0, 0})     // ICO image count = 1
+	hdr[6] = byte(imgW % 256)              // ICO width  (0 ≡ 256)
+	hdr[7] = byte(imgH % 256)             // ICO height (0 ≡ 256)
+	// [8]  color count = 0 (no palette; PNG handles color internally)
+	// [9]  reserved   = 0
+	hdr[10] = 1                            // planes = 1
+	hdr[12] = 32                           // bit depth = 32 bpp
+	copy(hdr[14:18], u32LE(uint32(len(pngData)))) // image data size
+	// hdr[18:22] = image data offset — left as 0 here; patched in-place
+	// after the final output is written (scanning for PNG magic).
 
-	// Finalise header fields
-	copy(hdr[18:22], u32LE(uint32(pngOffset))) // ICO: image data offset
-	copy(hdr[4:8], []byte{1, 0, 0, 0})         // clear "ftyp" → ICO count = 1
-	copy(hdr[240:256], "isomiso2avc1mp41")     // MP4 brand list in dead space
+	copy(hdr[240:256], "isomiso2avc1mp41") // MP4 brand list in dead space
 
-	free := 22 // next free byte in hdr dead space
-
+	free := 22 // next free byte in header dead space
 	if extra != "" {
 		copy(hdr[free:], []byte(extra))
 		free += len(extra)
@@ -573,10 +591,10 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 	copy(hdr[free:], "<!--") // open HTML comment
 	free += 4
 
-	// ── PDF pass 1: inject PDF stream object header into hdr dead space ───────
+	// PDF: inject stream object header into dead space.
 	var pdfData []byte
-	var streamLengthOffset int // byte offset in final file where Length number sits
-	var streamLengthWidth int  // how many chars are reserved for the number
+	var streamLengthOffset int
+	var streamLengthWidth int
 
 	if cfg.PDFPath != "" {
 		pdfData, err = os.ReadFile(cfg.PDFPath)
@@ -590,32 +608,24 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			return fmt.Errorf("PDF file too small")
 		}
 
-		// Write PDF magic bytes into header dead space
 		hdr[free] = '\n'
 		copy(hdr[free+1:free+10], pdfData[:9]) // "%PDF-x.x\n"
 		free += 10
 
-		// Write the stream object header with a placeholder Length.
-		// We use a fixed-width placeholder (20 digits) so we can patch it
-		// in-place after we know the final file size.
-		// Format: \n1 0 obj\n<</Length XXXXXXXXXXXXXXXXXX>>\nstream\n
 		const lenWidth = 20
 		streamHdr := fmt.Sprintf("\n1 0 obj\n<</Length %*d>>\nstream\n", lenWidth, 0)
-
 		if free+len(streamHdr) >= 240 {
-			return fmt.Errorf("PDF stream header won't fit in ftyp dead space (%d bytes needed, max %d)", len(streamHdr), 240-free)
+			return fmt.Errorf("PDF stream header won't fit in ftyp dead space (%d bytes needed, max %d)",
+				len(streamHdr), 240-free)
 		}
-
-		// Record where the placeholder number sits so we can overwrite it later.
-		// It starts after "\n1 0 obj\n<</Length " (19 chars)
-		streamLengthOffset = free + 19 // position within hdr
+		streamLengthOffset = free + 19 // offset of the placeholder number within hdr
 		streamLengthWidth = lenWidth
-
 		copy(hdr[free:], []byte(streamHdr))
 		free += len(streamHdr)
 	}
+	_ = free // cursor is no longer needed after this point
 
-	// mp4edit pass 3: write final output
+	// mp4edit pass 3: write final output.
 	if err := os.WriteFile(tmp+".atom", hdr, 0644); err != nil {
 		return err
 	}
@@ -626,31 +636,25 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return fmt.Errorf("mp4edit final: %w", err)
 	}
 
-	// Bithack: zero byte 3 → splits second ftyp atom off
+	// Bithack: zero byte 3 → splits the second ftyp atom off from the first.
 	fd, err := os.OpenFile(cfg.Output, os.O_RDWR, 0644)
 	if err != nil {
 		return err
 	}
-	_, err = fd.WriteAt([]byte{0x00}, 3)
-	if err != nil {
+	if _, err = fd.WriteAt([]byte{0x00}, 3); err != nil {
 		fd.Close()
 		return err
 	}
 
-	// ── Patch PDF stream Length now that we know the exact output file size ───
-	// The stream body runs from the end of "stream\n" to the start of
-	// "\nendstream\nendobj\n" which we append in pass 2.
-	// Length = (output file size) - (offset of byte after "stream\n")
-	//
-	// "stream\n" ends at: streamLengthOffset + streamLengthWidth + len(">>\nstream\n")
-	//                                                               = 10 chars
+	// Patch PDF stream Length now that we know the exact output size.
 	if cfg.PDFPath != "" {
 		outStat, err := fd.Stat()
 		if err != nil {
 			fd.Close()
 			return err
 		}
-		streamBodyStart := int64(streamLengthOffset + streamLengthWidth + 10) // ">>\nstream\n"
+		// "stream\n" ends 10 bytes after the Length placeholder.
+		streamBodyStart := int64(streamLengthOffset + streamLengthWidth + 10)
 		streamLength := outStat.Size() - streamBodyStart
 		lengthStr := fmt.Sprintf("%*d", streamLengthWidth, streamLength)
 		if _, err := fd.WriteAt([]byte(lengthStr), int64(streamLengthOffset)); err != nil {
@@ -661,6 +665,26 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			streamLength, streamLengthOffset)
 	}
 	fd.Close()
+
+	// ── Patch ICO PNG offset ───────────────────────────────────────────────────
+	// Scan the final output for the actual PNG magic position and write it into
+	// the ICO directory entry. This is robust against any layout changes that
+	// mp4edit may introduce (padding, atom reordering, etc.).
+	{
+		outputData, err := os.ReadFile(cfg.Output)
+		if err != nil {
+			return fmt.Errorf("read output for PNG offset patch: %w", err)
+		}
+		pngOff := bytes.Index(outputData, pngMagic)
+		if pngOff < 0 {
+			return fmt.Errorf("PNG magic not found in output — embedding failed")
+		}
+		binary.LittleEndian.PutUint32(outputData[18:22], uint32(pngOff))
+		if err := os.WriteFile(cfg.Output, outputData, 0644); err != nil {
+			return fmt.Errorf("patch ICO PNG offset: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "  PNG at byte offset %d (patched into ICO header)\n", pngOff)
+	}
 
 	// ── PDF pass 2: append stream terminator + patched PDF ───────────────────
 	if cfg.PDFPath != "" {
@@ -675,73 +699,50 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		delta := outputSize + len(objTerm)
 
 		workingPDF := pdfData
-
-		// Detect whether PDF uses plain xref table or compressed xref streams
 		pdfType := detectPDFType(pdfData)
 		fmt.Fprintf(os.Stderr, "  PDF xref type: %s\n", pdfType)
 
 		if pdfType == "stream" {
-			// Modern PDF — try to convert to plain xref via ghostscript
 			fmt.Fprintln(os.Stderr, "  Converting xref streams → plain table via ghostscript…")
 			normalised, gsErr := normalizePDF(cfg.PDFPath, tmp+"_pdf")
 			if gsErr != nil {
 				return fmt.Errorf(
-					"PDF uses compressed xref streams (PDF 1.5+) and ghostscript is not available to convert it.\n"+
+					"PDF uses compressed xref streams (PDF 1.5+) and ghostscript is not available.\n"+
 						"  Fix: install ghostscript:  sudo apt install ghostscript\n"+
-						"  Or pre-convert your PDF:   gs -dBATCH -dNOPAUSE -dQUIET -dCompatibilityLevel=1.4 -sDEVICE=pdfwrite -sOutputFile=fixed.pdf %s\n"+
-						"  Then rerun with fixed.pdf\n"+
+						"  Or pre-convert:  gs -dBATCH -dNOPAUSE -dQUIET -dCompatibilityLevel=1.4 -sDEVICE=pdfwrite -sOutputFile=fixed.pdf %s\n"+
 						"  (original error: %w)", cfg.PDFPath, gsErr)
 			}
 			workingPDF = normalised
-			// Recalculate delta — normalised PDF may have different size, but delta
-			// is based on output file size which hasn't changed, so it stays correct.
 			fmt.Fprintln(os.Stderr, "  Normalised successfully.")
 		}
 
 		patched, patchErr := patchPDF(workingPDF, delta)
 		if patchErr != nil {
-			return fmt.Errorf("PDF xref patch failed: %w\n"+
+			return fmt.Errorf("PDF xref patch: %w\n"+
 				"  Try pre-converting:  gs -dBATCH -dNOPAUSE -dQUIET -dCompatibilityLevel=1.4 -sDEVICE=pdfwrite -sOutputFile=fixed.pdf %s",
 				patchErr, cfg.PDFPath)
 		}
 
-		af, err := os.OpenFile(cfg.Output, os.O_APPEND|os.O_WRONLY, 0644)
-		if err != nil {
-			return err
+		if err := appendBytes(cfg.Output, objTerm, patched); err != nil {
+			return fmt.Errorf("append PDF: %w", err)
 		}
-		if _, err = af.Write(objTerm); err != nil {
-			af.Close()
-			return err
-		}
-		if _, err = af.Write(patched); err != nil {
-			af.Close()
-			return err
-		}
-		af.Close()
 	}
 
 	// ── Append raw files ──────────────────────────────────────────────────────
 	if len(cfg.Appendables) > 0 {
-		step(fmt.Sprintf("Appending %d file(s)…", len(cfg.Appendables)))
-		af, err := os.OpenFile(cfg.Output, os.O_APPEND|os.O_WRONLY, 0644)
-		if err != nil {
-			return err
-		}
+		step(fmt.Sprintf("Appending %d raw file(s)…", len(cfg.Appendables)))
 		for _, p := range cfg.Appendables {
 			if p == "" {
 				continue
 			}
 			d, err := os.ReadFile(p)
 			if err != nil {
-				af.Close()
 				return fmt.Errorf("read %q: %w", p, err)
 			}
-			if _, err = af.Write(d); err != nil {
-				af.Close()
-				return err
+			if err := appendBytes(cfg.Output, d); err != nil {
+				return fmt.Errorf("append %q: %w", p, err)
 			}
 		}
-		af.Close()
 	}
 
 	// ── Merge + append ZIPs ───────────────────────────────────────────────────
@@ -751,17 +752,30 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		if err != nil {
 			return fmt.Errorf("merge zips: %w", err)
 		}
-		af, err := os.OpenFile(cfg.Output, os.O_APPEND|os.O_WRONLY, 0644)
-		if err != nil {
-			return err
-		}
-		_, err = af.Write(zipData)
-		af.Close()
-		if err != nil {
-			return err
+		if err := appendBytes(cfg.Output, zipData); err != nil {
+			return fmt.Errorf("append zip: %w", err)
 		}
 		if err := fixZipOffsets(cfg.Output); err != nil {
 			fmt.Fprintf(os.Stderr, "  WARNING: ZIP offset fix: %v\n", err)
+		}
+	}
+
+	// ── Append TAR archives ───────────────────────────────────────────────────
+	// TAR archives have no end-of-file anchor, so they can be safely appended.
+	// Most TAR readers parse from the beginning and stop at the end-of-archive
+	// marker (two 512-byte zero blocks), ignoring anything before the first
+	// header if seeked past. Use `tar -i` (ignore zero blocks) when extracting
+	// to skip the MP4/ICO prefix.
+	if len(cfg.TarPaths) > 0 {
+		step(fmt.Sprintf("Appending %d TAR archive(s)…", len(cfg.TarPaths)))
+		for _, p := range cfg.TarPaths {
+			d, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("read tar %q: %w", p, err)
+			}
+			if err := appendBytes(cfg.Output, d); err != nil {
+				return fmt.Errorf("append tar %q: %w", p, err)
+			}
 		}
 	}
 

@@ -10,12 +10,21 @@ var RootCmd = &cobra.Command{
 	Use:   "maskbyte",
 	Short: "Polyglot file generator — hide data in plain sight",
 	Long: `MaskByte creates a single file simultaneously valid as multiple formats:
-  ICO · MP4 · PNG  (always)
-  HTML             (add --html)
-  PDF              (add --pdf)
-  ZIP              (add --zip)
 
-Each format only reads the bytes it cares about. Everything else hides in plain sight.
+  Always embedded:
+    ICO · MP4 · PNG
+
+  Optional (add the corresponding flag):
+    HTML    --html    embed a web page
+    PDF     --pdf     embed a PDF document
+    ZIP     --zip     append a ZIP archive (also JAR, APK, DOCX, XLSX, EPUB, ODF)
+    TAR     --tar     append a TAR archive
+
+  Raw append:
+    Any extra positional arguments are appended as raw binary data.
+
+Each format parser only reads the bytes it cares about.
+Everything else hides in plain sight.
 
 Requires: ffmpeg, ffprobe, mp4edit (in the same directory as the binary)`,
 }
