@@ -12,40 +12,43 @@ import (
 )
 
 var generateCmd = &cobra.Command{
-	Use:   "generate <output> <video|audio> [appendable...]",
+	Use:   "generate <output> [appendable...]",
 	Short: "Generate a polyglot file",
 	Long: `Generate a single file simultaneously valid as ICO, MP4, and optionally PNG.
 Embed HTML, PDF, ZIP, and/or TAR with the corresponding flags.
-Any positional arguments after <video|audio> are appended as raw binary data.
+Any positional arguments after <output> are appended as raw binary data.
 
-Image (--image) is optional. If omitted, the ICO header is written with count=0
-(no image entry) and PNG embedding is skipped.
+Both --image and --media are optional:
+  - If --media is omitted, a 1-second silent MP4 is generated as the container.
+  - If --image is omitted, no PNG/ICO image is embedded.
 
 Supported image formats: PNG, JPEG, GIF, BMP, TIFF (converted to RGBA PNG internally).
 Image must be 256×256 pixels or smaller for ICO compatibility.
 
 Examples:
-  maskbyte generate out.mp4 video.mp4
-  maskbyte generate out.mp4 video.mp4 --image icon.png
-  maskbyte generate out.mp4 audio.mp3 --image icon.png
-  maskbyte generate out.mp4 video.mp4 --image icon.png --pdf doc.pdf
-  maskbyte generate out.mp4 video.mp4 --image icon.png --html page.html --pdf doc.pdf
-  maskbyte generate out.mp4 video.mp4 --zip a.zip --zip b.zip
-  maskbyte generate out.mp4 video.mp4 --tar archive.tar`,
+  maskbyte generate out.mp4
+  maskbyte generate out.mp4 --image icon.png
+  maskbyte generate out.mp4 --media video.mp4
+  maskbyte generate out.mp4 --image icon.png --media video.mp4
+  maskbyte generate out.mp4 --image icon.png --media audio.mp3
+  maskbyte generate out.mp4 --image icon.png --media video.mp4 --pdf doc.pdf
+  maskbyte generate out.mp4 --media video.mp4 --html page.html --pdf doc.pdf
+  maskbyte generate out.mp4 --media video.mp4 --zip a.zip --zip b.zip
+  maskbyte generate out.mp4 --media video.mp4 --tar archive.tar`,
 
 	Args: func(cmd *cobra.Command, args []string) error {
-		if len(args) < 2 {
-			return fmt.Errorf("requires: <output> <video|audio>")
+		if len(args) < 1 {
+			return fmt.Errorf("requires: <output>")
 		}
 		return nil
 	},
 
 	RunE: func(cmd *cobra.Command, args []string) error {
 		output := args[0]
-		media := args[1]
-		appendables := args[2:]
+		appendables := args[1:]
 
 		imagePath, _ := cmd.Flags().GetString("image")
+		mediaPath, _ := cmd.Flags().GetString("media")
 		htmlPath, _ := cmd.Flags().GetString("html")
 		pdfPath, _ := cmd.Flags().GetString("pdf")
 		zipPaths, _ := cmd.Flags().GetStringArray("zip")
@@ -55,12 +58,9 @@ Examples:
 		keepTmp, _ := cmd.Flags().GetBool("keep-tmp")
 
 		// Validate inputs exist.
-		if _, err := os.Stat(media); err != nil {
-			return fmt.Errorf("media not found: %s", media)
-		}
 		for _, opt := range []struct{ flag, path string }{
-			{"--image", imagePath}, {"--html", htmlPath},
-			{"--pdf", pdfPath}, {"--extra", extraPath},
+			{"--image", imagePath}, {"--media", mediaPath},
+			{"--html", htmlPath}, {"--pdf", pdfPath}, {"--extra", extraPath},
 		} {
 			if opt.path != "" {
 				if _, err := os.Stat(opt.path); err != nil {
@@ -97,11 +97,17 @@ Examples:
 			formats = append(formats, "TAR")
 		}
 
+		mediaLabel := mediaPath
+		if mediaLabel == "" {
+			mediaLabel = "(silent placeholder)"
+		}
+
 		fmt.Fprintln(os.Stderr)
 		fmt.Fprintln(os.Stderr, "  MaskByte — polyglot generator")
 		fmt.Fprintln(os.Stderr, "  ─────────────────────────────")
 		fmt.Fprintf(os.Stderr, "  Formats : %s\n", strings.Join(formats, " · "))
 		fmt.Fprintf(os.Stderr, "  Output  : %s\n", filepath.Clean(output))
+		fmt.Fprintf(os.Stderr, "  Media   : %s\n", mediaLabel)
 		fmt.Fprintln(os.Stderr)
 
 		start := time.Now()
@@ -110,7 +116,7 @@ Examples:
 		err := GeneratePolyglot(GenerateConfig{
 			Output:      output,
 			Image:       imagePath,
-			Media:       media,
+			Media:       mediaPath,
 			HTMLPath:    htmlPath,
 			PDFPath:     pdfPath,
 			ZipPaths:    zipPaths,
@@ -144,6 +150,7 @@ func init() {
 
 	f := generateCmd.Flags()
 	f.StringP("image", "i", "", "Path to image to embed as PNG/ICO (optional; PNG, JPEG, GIF, BMP, TIFF; max 256×256)")
+	f.StringP("media", "m", "", "Path to video or audio file (optional; silent 1s placeholder generated if omitted)")
 	f.StringP("html", "H", "", "Path to HTML file to embed")
 	f.StringP("pdf", "p", "", "Path to PDF file to embed")
 	f.StringArrayP("zip", "z", nil, "Path to ZIP archive to append (repeatable; also accepts JAR, APK, DOCX, XLSX, EPUB, ODF)")

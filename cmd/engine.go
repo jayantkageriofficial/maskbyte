@@ -481,35 +481,43 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// ── 2. Media → normalised MP4 ────────────────────────────────────────────
 	step("Re-encoding media…")
-	probeOut, err := runCapture("ffprobe",
-		"-v", "error", "-select_streams", "v",
-		"-show_entries", "stream=codec_type",
-		"-of", "json", cfg.Media,
-	)
-	if err != nil {
-		return fmt.Errorf("ffprobe: %w", err)
-	}
-	var probe struct {
-		Streams []struct {
-			CodecType string `json:"codec_type"`
-		} `json:"streams"`
-	}
-	if err := json.Unmarshal(probeOut, &probe); err != nil {
-		return fmt.Errorf("ffprobe parse: %w", err)
-	}
-
 	var encErr error
-	if len(probe.Streams) > 0 {
-		encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
-			"-c:v", "libx264", "-strict", "-2", "-preset", "slow",
-			"-pix_fmt", "yuv420p",
-			"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-			"-f", "mp4", tmp+"0.mp4",
+	if cfg.Media == "" {
+		// No media provided — generate a 1-second silent MP4 as the container.
+		encErr = runCmd(cfg.Verbose, "ffmpeg", "-y",
+			"-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
+			"-t", "1", "-c:a", "aac", "-b:a", "128k",
+			tmp+"0.mp4",
 		)
 	} else {
-		encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
-			"-c:a", "aac", "-b:a", "192k", tmp+"0.mp4",
+		probeOut, err := runCapture("ffprobe",
+			"-v", "error", "-select_streams", "v",
+			"-show_entries", "stream=codec_type",
+			"-of", "json", cfg.Media,
 		)
+		if err != nil {
+			return fmt.Errorf("ffprobe: %w", err)
+		}
+		var probe struct {
+			Streams []struct {
+				CodecType string `json:"codec_type"`
+			} `json:"streams"`
+		}
+		if err := json.Unmarshal(probeOut, &probe); err != nil {
+			return fmt.Errorf("ffprobe parse: %w", err)
+		}
+		if len(probe.Streams) > 0 {
+			encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
+				"-c:v", "libx264", "-strict", "-2", "-preset", "slow",
+				"-pix_fmt", "yuv420p",
+				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+				"-f", "mp4", tmp+"0.mp4",
+			)
+		} else {
+			encErr = runCmd(cfg.Verbose, "ffmpeg", "-y", "-i", cfg.Media,
+				"-c:a", "aac", "-b:a", "192k", tmp+"0.mp4",
+			)
+		}
 	}
 	if encErr != nil {
 		return fmt.Errorf("ffmpeg: %w", encErr)
@@ -629,6 +637,7 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 	var streamLengthOffset, streamLengthWidth int
 
 	if cfg.PDFPath != "" {
+		var err error
 		pdfData, err = os.ReadFile(cfg.PDFPath)
 		if err != nil {
 			return fmt.Errorf("read pdf: %w", err)
