@@ -15,7 +15,7 @@ var generateCmd = &cobra.Command{
 	Use:   "generate <output> [appendable...]",
 	Short: "Generate a polyglot file",
 Long: `Generate a single file simultaneously valid as ICO, MP4, and optionally PNG.
-Embed HTML, PDF, ZIP, and/or TAR with the corresponding flags.
+Embed HTML, PDF, ZIP, TAR, BIN, DEB, and/or EXE with the corresponding flags.
 Any positional arguments after <output> are appended as raw binary data.
 
 Both --image and --media are optional:
@@ -34,7 +34,10 @@ Examples:
   maskbyte generate out.mp4 --image icon.png --media video.mp4 --pdf doc.pdf
   maskbyte generate out.mp4 --media video.mp4 --html page.html --pdf doc.pdf
   maskbyte generate out.mp4 --media video.mp4 --zip a.zip --zip b.zip
-  maskbyte generate out.mp4 --media video.mp4 --tar archive.tar`,
+  maskbyte generate out.mp4 --media video.mp4 --tar archive.tar
+  maskbyte generate out.mp4 --media video.mp4 --bin payload.bin
+  maskbyte generate out.mp4 --media video.mp4 --deb package.deb
+  maskbyte generate out.mp4 --media video.mp4 --exe installer.exe`,
 
 	Args: func(cmd *cobra.Command, args []string) error {
 		if len(args) < 1 {
@@ -53,6 +56,9 @@ Examples:
 		pdfPath, _ := cmd.Flags().GetString("pdf")
 		zipPaths, _ := cmd.Flags().GetStringArray("zip")
 		tarPaths, _ := cmd.Flags().GetStringArray("tar")
+		binPaths, _ := cmd.Flags().GetStringArray("bin")
+		debPaths, _ := cmd.Flags().GetStringArray("deb")
+		exePaths, _ := cmd.Flags().GetStringArray("exe")
 		extraPath, _ := cmd.Flags().GetString("extra")
 		verbose, _ := cmd.Flags().GetBool("verbose")
 		keepTmp, _ := cmd.Flags().GetBool("keep-tmp")
@@ -78,6 +84,21 @@ Examples:
 				return fmt.Errorf("--tar file not found: %s", t)
 			}
 		}
+		for _, b := range binPaths {
+			if _, err := os.Stat(b); err != nil {
+				return fmt.Errorf("--bin file not found: %s", b)
+			}
+		}
+		for _, d := range debPaths {
+			if _, err := os.Stat(d); err != nil {
+				return fmt.Errorf("--deb file not found: %s", d)
+			}
+		}
+		for _, e := range exePaths {
+			if _, err := os.Stat(e); err != nil {
+				return fmt.Errorf("--exe file not found: %s", e)
+			}
+		}
 
 		// Build format list for display.
 		formats := []string{"ICO", "MP4"}
@@ -95,6 +116,15 @@ Examples:
 		}
 		if len(tarPaths) > 0 {
 			formats = append(formats, "TAR")
+		}
+		if len(binPaths) > 0 {
+			formats = append(formats, "BIN")
+		}
+		if len(debPaths) > 0 {
+			formats = append(formats, "DEB")
+		}
+		if len(exePaths) > 0 {
+			formats = append(formats, "EXE")
 		}
 
 		mediaLabel := mediaPath
@@ -121,6 +151,9 @@ Examples:
 			PDFPath:     pdfPath,
 			ZipPaths:    zipPaths,
 			TarPaths:    tarPaths,
+			BinPaths:    binPaths,
+			DebPaths:    debPaths,
+			ExePaths:    exePaths,
 			ExtraPath:   extraPath,
 			Appendables: appendables,
 			Verbose:     verbose,
@@ -155,6 +188,9 @@ func init() {
 	f.StringP("pdf", "p", "", "Path to PDF file to embed")
 	f.StringArrayP("zip", "z", nil, "Path to ZIP archive to append (repeatable; also accepts JAR, APK, DOCX, XLSX, EPUB, ODF)")
 	f.StringArrayP("tar", "t", nil, "Path to TAR archive to append (repeatable)")
+	f.StringArrayP("bin", "b", nil, "Path to BIN file to append (repeatable)")
+	f.StringArrayP("deb", "d", nil, "Path to DEB package to append (repeatable)")
+	f.StringArrayP("exe", "x", nil, "Path to EXE file to append (repeatable)")
 	f.StringP("extra", "e", "", "Path to short (<190 byte) binary to embed in header dead space")
 	f.BoolP("verbose", "v", false, "Show ffmpeg/mp4edit output")
 	f.Bool("keep-tmp", false, "Keep intermediate temp files (for debugging)")

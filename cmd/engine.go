@@ -437,6 +437,9 @@ type GenerateConfig struct {
 	PDFPath     string
 	ZipPaths    []string
 	TarPaths    []string
+	BinPaths    []string
+	DebPaths    []string
+	ExePaths    []string
 	ExtraPath   string
 	Appendables []string
 	Verbose     bool
@@ -478,6 +481,15 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		total++
 	}
 	if len(cfg.TarPaths) > 0 {
+		total++
+	}
+	if len(cfg.BinPaths) > 0 {
+		total++
+	}
+	if len(cfg.DebPaths) > 0 {
+		total++
+	}
+	if len(cfg.ExePaths) > 0 {
 		total++
 	}
 	s := 1
@@ -851,6 +863,48 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			}
 			if err := appendBytes(cfg.Output, d); err != nil {
 				return fmt.Errorf("append tar %q: %w", p, err)
+			}
+		}
+	}
+
+	// ── Append BIN files ──────────────────────────────────────────────────────
+	if len(cfg.BinPaths) > 0 {
+		step(fmt.Sprintf("Appending %d BIN file(s)…", len(cfg.BinPaths)))
+		for _, p := range cfg.BinPaths {
+			d, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("read bin %q: %w", p, err)
+			}
+			if err := appendBytes(cfg.Output, d); err != nil {
+				return fmt.Errorf("append bin %q: %w", p, err)
+			}
+		}
+	}
+
+	// ── Append DEB packages ───────────────────────────────────────────────────
+	if len(cfg.DebPaths) > 0 {
+		step(fmt.Sprintf("Appending %d DEB package(s)…", len(cfg.DebPaths)))
+		for _, p := range cfg.DebPaths {
+			d, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("read deb %q: %w", p, err)
+			}
+			if err := appendBytes(cfg.Output, d); err != nil {
+				return fmt.Errorf("append deb %q: %w", p, err)
+			}
+		}
+	}
+
+	// ── Append EXE files ──────────────────────────────────────────────────────
+	if len(cfg.ExePaths) > 0 {
+		step(fmt.Sprintf("Appending %d EXE file(s)…", len(cfg.ExePaths)))
+		for _, p := range cfg.ExePaths {
+			d, err := os.ReadFile(p)
+			if err != nil {
+				return fmt.Errorf("read exe %q: %w", p, err)
+			}
+			if err := appendBytes(cfg.Output, d); err != nil {
+				return fmt.Errorf("append exe %q: %w", p, err)
 			}
 		}
 	}

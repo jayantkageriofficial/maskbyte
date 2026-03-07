@@ -17,7 +17,7 @@ var inspectCmd = &cobra.Command{
 
 Detects: ICO, MP4, PNG, HTML, PDF, ZIP, JPEG, GIF, WebM,
          MP3, WAV, FLAC, OGG, TAR, RAR, 7Z, GZIP,
-         ELF, PE/EXE, BMP, TIFF
+         ELF, PE/EXE, BMP, TIFF, DEB
 
 Example:
   maskbyte inspect output.mp4
@@ -247,6 +247,11 @@ doneHTML:
 	// PE / EXE / DLL (Windows executable)
 	if bytes.HasPrefix(data, []byte("MZ")) {
 		add("PE/EXE", true, "MZ signature (Windows executable or DLL)")
+	}
+
+	// DEB — Debian package (AR archive: "!<arch>\n")
+	if bytes.HasPrefix(data, []byte("!<arch>\n")) {
+		add("DEB", true, "AR archive signature (Debian package)")
 	}
 
 	return out
