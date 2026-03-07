@@ -189,100 +189,193 @@ func fixZipOffsets(path string) error {
 
 // ─────────────────────────────────────────────────────────────
 //  PDF xref patcher
-//  Shifts all byte offsets in the xref table by delta bytes.
+//
+//  Handles both PDF types:
+//    Type A — traditional plain-text xref table  (PDF 1.4 and earlier)
+//    Type B — cross-reference streams            (PDF 1.5+, most modern PDFs)
+//
+//  For Type B we use ghostscript to re-linearise the PDF with a plain
+//  xref table before patching, which is far more reliable than trying
+//  to decode compressed xref stream objects in Go.
 // ─────────────────────────────────────────────────────────────
+
+// detectPDFType returns "table" for plain xref, "stream" for xref streams.
+func detectPDFType(data []byte) string {
+	// Plain xref: the keyword "xref" appears as a standalone line
+	if idx := bytes.Index(data, []byte("\nxref\n")); idx >= 0 {
+		return "table"
+	}
+	if bytes.HasPrefix(data, []byte("xref")) {
+		return "table"
+	}
+	// xref stream: no plain "xref" but has "/XRef" inside an object
+	if bytes.Contains(data, []byte("/XRef")) {
+		return "stream"
+	}
+	// fallback: try plain table parse anyway
+	return "table"
+}
+
+// normalizePDF converts a PDF to plain xref format using ghostscript.
+// Returns the normalised bytes or an error if gs is not available.
+func normalizePDF(srcPath, tmpPrefix string) ([]byte, error) {
+	outPath := tmpPrefix + "_norm.pdf"
+	err := runCmd(false,
+		"gs", "-dBATCH", "-dNOPAUSE", "-dQUIET",
+		"-dCompatibilityLevel=1.4",
+		"-sDEVICE=pdfwrite",
+		"-sOutputFile="+outPath,
+		srcPath,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("ghostscript normalise: %w", err)
+	}
+	defer os.Remove(outPath)
+	return os.ReadFile(outPath)
+}
 
 func patchPDF(pdfData []byte, delta int) ([]byte, error) {
 	out := make([]byte, len(pdfData))
 	copy(out, pdfData)
 
-	// Find xref table
-	xrefIdx := bytes.Index(out, []byte("\nxref"))
-	if xrefIdx < 0 {
-		xrefIdx = bytes.Index(out, []byte("xref"))
-		if xrefIdx < 0 {
-			return nil, fmt.Errorf("xref not found")
-		}
-	} else {
-		xrefIdx++ // skip leading \n
+	// ── Find the LAST startxref (PDFs can have multiple revisions) ────────────
+	// We work from the end backwards to find the final startxref.
+	lastSxref := bytes.LastIndex(out, []byte("startxref"))
+	if lastSxref < 0 {
+		return nil, fmt.Errorf("startxref not found in PDF")
 	}
 
-	// Find startxref keyword
-	sxrefIdx := bytes.Index(out, []byte("startxref"))
-	if sxrefIdx < 0 {
-		return nil, fmt.Errorf("startxref not found")
-	}
-
-	// Walk xref table entries — each is exactly 20 bytes
-	// Format per entry: "0000000000 00000 n \r\n" or "... n \n " (20 bytes)
-	pos := xrefIdx + 4 // skip "xref"
-	for pos < sxrefIdx {
-		// Skip whitespace / blank lines
-		for pos < sxrefIdx && (out[pos] == '\n' || out[pos] == '\r' || out[pos] == ' ') {
-			pos++
-		}
-		if pos >= sxrefIdx {
+	// ── Find ALL xref tables and patch each one ───────────────────────────────
+	searchFrom := 0
+	for {
+		// Find next plain "xref" keyword
+		idx := bytes.Index(out[searchFrom:], []byte("\nxref"))
+		if idx < 0 {
 			break
 		}
+		xrefStart := searchFrom + idx + 1 // +1 to skip the \n
 
-		// Read a line
-		lineEnd := bytes.IndexByte(out[pos:], '\n')
-		if lineEnd < 0 {
+		// Find where this xref section ends (at "trailer" keyword)
+		trailerIdx := bytes.Index(out[xrefStart:], []byte("trailer"))
+		if trailerIdx < 0 {
 			break
 		}
-		line := strings.TrimSpace(string(out[pos : pos+lineEnd]))
-		parts := strings.Fields(line)
+		trailerAbs := xrefStart + trailerIdx
 
-		if len(parts) == 2 {
-			// Subsection header: "first_obj count"
-			count, err := strconv.Atoi(parts[1])
-			if err != nil {
-				pos += lineEnd + 1
-				continue
-			}
-			pos += lineEnd + 1
+		// Parse and patch entries between xrefStart+4 and trailerAbs
+		patchXrefSection(out, xrefStart+4, trailerAbs, delta)
 
-			// Patch `count` entries
-			for i := 0; i < count; i++ {
-				if pos+20 > len(out) {
-					break
-				}
-				// Only patch in-use entries (contain " n")
-				entryType := strings.TrimSpace(string(out[pos+12 : pos+14]))
-				if entryType == "n" {
-					offStr := strings.TrimSpace(string(out[pos : pos+10]))
-					offVal, err := strconv.Atoi(offStr)
-					if err == nil && offVal > 0 {
-						copy(out[pos:pos+10], []byte(padLeft(strconv.Itoa(offVal+delta), 10)))
-					}
-				}
-				pos += 20
-			}
-		} else {
-			pos += lineEnd + 1
+		// Also patch /Prev offset in the trailer dict if present
+		trailerEnd := bytes.Index(out[trailerAbs:], []byte("startxref"))
+		if trailerEnd >= 0 {
+			patchTrailerPrev(out, trailerAbs, trailerAbs+trailerEnd, delta)
 		}
+
+		searchFrom = trailerAbs + 7 // move past "trailer"
 	}
 
-	// Patch startxref value
-	// Format: "startxref\n<number>\n%%EOF"
-	afterSx := sxrefIdx + len("startxref")
-	// skip newline
-	for afterSx < len(out) && (out[afterSx] == '\n' || out[afterSx] == '\r') {
+	// ── Patch the final startxref value ──────────────────────────────────────
+	afterSx := lastSxref + len("startxref")
+	for afterSx < len(out) && (out[afterSx] == '\n' || out[afterSx] == '\r' || out[afterSx] == ' ') {
 		afterSx++
 	}
-	valEnd := bytes.IndexByte(out[afterSx:], '\n')
+	valEnd := bytes.IndexAny(out[afterSx:], "\n\r")
 	if valEnd < 0 {
 		return nil, fmt.Errorf("startxref value not terminated")
 	}
 	sxVal, err := strconv.Atoi(strings.TrimSpace(string(out[afterSx : afterSx+valEnd])))
 	if err != nil {
-		return nil, fmt.Errorf("parse startxref: %w", err)
+		return nil, fmt.Errorf("parse startxref value %q: %w",
+			string(out[afterSx:afterSx+valEnd]), err)
 	}
 
+	// Replace tail: everything from lastSxref onwards
 	newTail := fmt.Sprintf("startxref\n%d\n%%%%EOF\n", sxVal+delta)
-	out = append(out[:sxrefIdx], []byte(newTail)...)
+	out = append(out[:lastSxref], []byte(newTail)...)
 
 	return out, nil
+}
+
+// patchXrefSection patches all in-use xref entries in the range [start, end).
+func patchXrefSection(data []byte, start, end, delta int) {
+	pos := start
+	for pos < end {
+		// Skip blank lines and whitespace
+		for pos < end && (data[pos] == '\n' || data[pos] == '\r' || data[pos] == ' ' || data[pos] == '\t') {
+			pos++
+		}
+		if pos >= end {
+			break
+		}
+
+		lineEnd := bytes.IndexByte(data[pos:end], '\n')
+		if lineEnd < 0 {
+			lineEnd = end - pos
+		}
+		line := strings.TrimSpace(string(data[pos : pos+lineEnd]))
+		parts := strings.Fields(line)
+		pos += lineEnd + 1
+
+		if len(parts) == 2 {
+			// Subsection header: "firstObj count"
+			count, err := strconv.Atoi(parts[1])
+			if err != nil {
+				continue
+			}
+			// Each entry is exactly 20 bytes
+			for i := 0; i < count; i++ {
+				if pos+20 > end+20 { // allow slight overrun for last entry
+					break
+				}
+				if pos+20 > len(data) {
+					break
+				}
+				// Entry format: "nnnnnnnnnn ggggg n EOL" (20 bytes)
+				// Check byte 17: 'n' = in-use, 'f' = free
+				entryFlag := data[pos+17]
+				if entryFlag == 'n' {
+					offStr := strings.TrimSpace(string(data[pos : pos+10]))
+					offVal, err := strconv.Atoi(offStr)
+					if err == nil && offVal > 0 {
+						copy(data[pos:pos+10], []byte(padLeft(strconv.Itoa(offVal+delta), 10)))
+					}
+				}
+				pos += 20
+			}
+		}
+		// lines with other counts (1 part, 3+ parts) are skipped
+	}
+}
+
+// patchTrailerPrev patches the /Prev offset in a trailer dictionary.
+func patchTrailerPrev(data []byte, start, end, delta int) {
+	section := data[start:end]
+	prevIdx := bytes.Index(section, []byte("/Prev"))
+	if prevIdx < 0 {
+		return
+	}
+	// /Prev <number>  or  /Prev<number>
+	afterPrev := prevIdx + 5
+	for afterPrev < len(section) && (section[afterPrev] == ' ' || section[afterPrev] == '\t') {
+		afterPrev++
+	}
+	numEnd := afterPrev
+	for numEnd < len(section) && section[numEnd] >= '0' && section[numEnd] <= '9' {
+		numEnd++
+	}
+	if numEnd == afterPrev {
+		return
+	}
+	val, err := strconv.Atoi(string(section[afterPrev:numEnd]))
+	if err != nil || val == 0 {
+		return
+	}
+	newVal := strconv.Itoa(val + delta)
+	// Pad with spaces to maintain same length (avoid shifting bytes)
+	for len(newVal) < numEnd-afterPrev {
+		newVal = newVal + " "
+	}
+	copy(data[start+afterPrev:start+numEnd], []byte(newVal[:numEnd-afterPrev]))
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -482,6 +575,9 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 
 	// ── PDF pass 1: inject PDF stream object header into hdr dead space ───────
 	var pdfData []byte
+	var streamLengthOffset int // byte offset in final file where Length number sits
+	var streamLengthWidth int  // how many chars are reserved for the number
+
 	if cfg.PDFPath != "" {
 		pdfData, err = os.ReadFile(cfg.PDFPath)
 		if err != nil {
@@ -494,36 +590,30 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			return fmt.Errorf("PDF file too small")
 		}
 
-		// Write PDF magic into header dead space
+		// Write PDF magic bytes into header dead space
 		hdr[free] = '\n'
-		copy(hdr[free+1:free+10], pdfData[:9]) // "%PDF-x.x"
+		copy(hdr[free+1:free+10], pdfData[:9]) // "%PDF-x.x\n"
 		free += 10
 
-		// Calculate stream object header with self-consistent length.
-		// The length value = (size of tmp2.mp4) - (position of stream header in file) - (length of stream header string itself)
-		// We iterate until the value stabilises (converges in 2–3 steps).
-		mp4Size := len(mp4Bytes)
-		headerPos := free // position inside hdr where stream header will go
-
-		streamHdr := ""
-		for i := 0; i < 30; i++ {
-			candidate := fmt.Sprintf("\n1 0 obj\n<</Length %d>>\nstream\n",
-				mp4Size-headerPos-len(streamHdr))
-			if candidate == streamHdr {
-				break
-			}
-			streamHdr = candidate
-		}
+		// Write the stream object header with a placeholder Length.
+		// We use a fixed-width placeholder (20 digits) so we can patch it
+		// in-place after we know the final file size.
+		// Format: \n1 0 obj\n<</Length XXXXXXXXXXXXXXXXXX>>\nstream\n
+		const lenWidth = 20
+		streamHdr := fmt.Sprintf("\n1 0 obj\n<</Length %*d>>\nstream\n", lenWidth, 0)
 
 		if free+len(streamHdr) >= 240 {
-			return fmt.Errorf(
-				"PDF stream header won't fit in ftyp dead space (need %d bytes at offset %d, max 240)",
-				len(streamHdr), free)
+			return fmt.Errorf("PDF stream header won't fit in ftyp dead space (%d bytes needed, max %d)", len(streamHdr), 240-free)
 		}
+
+		// Record where the placeholder number sits so we can overwrite it later.
+		// It starts after "\n1 0 obj\n<</Length " (19 chars)
+		streamLengthOffset = free + 19 // position within hdr
+		streamLengthWidth = lenWidth
+
 		copy(hdr[free:], []byte(streamHdr))
 		free += len(streamHdr)
 	}
-	_ = free
 
 	// mp4edit pass 3: write final output
 	if err := os.WriteFile(tmp+".atom", hdr, 0644); err != nil {
@@ -542,10 +632,35 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 		return err
 	}
 	_, err = fd.WriteAt([]byte{0x00}, 3)
-	fd.Close()
 	if err != nil {
+		fd.Close()
 		return err
 	}
+
+	// ── Patch PDF stream Length now that we know the exact output file size ───
+	// The stream body runs from the end of "stream\n" to the start of
+	// "\nendstream\nendobj\n" which we append in pass 2.
+	// Length = (output file size) - (offset of byte after "stream\n")
+	//
+	// "stream\n" ends at: streamLengthOffset + streamLengthWidth + len(">>\nstream\n")
+	//                                                               = 10 chars
+	if cfg.PDFPath != "" {
+		outStat, err := fd.Stat()
+		if err != nil {
+			fd.Close()
+			return err
+		}
+		streamBodyStart := int64(streamLengthOffset + streamLengthWidth + 10) // ">>\nstream\n"
+		streamLength := outStat.Size() - streamBodyStart
+		lengthStr := fmt.Sprintf("%*d", streamLengthWidth, streamLength)
+		if _, err := fd.WriteAt([]byte(lengthStr), int64(streamLengthOffset)); err != nil {
+			fd.Close()
+			return fmt.Errorf("patch stream Length: %w", err)
+		}
+		fmt.Fprintf(os.Stderr, "  Stream Length = %d bytes (patched at offset %d)\n",
+			streamLength, streamLengthOffset)
+	}
+	fd.Close()
 
 	// ── PDF pass 2: append stream terminator + patched PDF ───────────────────
 	if cfg.PDFPath != "" {
@@ -556,15 +671,38 @@ func GeneratePolyglot(cfg GenerateConfig) error {
 			return err
 		}
 		outputSize := int(outStat.Size())
-
 		objTerm := []byte("\nendstream\nendobj\n")
-		// delta = bytes that come before the PDF in the final file
 		delta := outputSize + len(objTerm)
 
-		patched, patchErr := patchPDF(pdfData, delta)
+		workingPDF := pdfData
+
+		// Detect whether PDF uses plain xref table or compressed xref streams
+		pdfType := detectPDFType(pdfData)
+		fmt.Fprintf(os.Stderr, "  PDF xref type: %s\n", pdfType)
+
+		if pdfType == "stream" {
+			// Modern PDF — try to convert to plain xref via ghostscript
+			fmt.Fprintln(os.Stderr, "  Converting xref streams → plain table via ghostscript…")
+			normalised, gsErr := normalizePDF(cfg.PDFPath, tmp+"_pdf")
+			if gsErr != nil {
+				return fmt.Errorf(
+					"PDF uses compressed xref streams (PDF 1.5+) and ghostscript is not available to convert it.\n"+
+						"  Fix: install ghostscript:  sudo apt install ghostscript\n"+
+						"  Or pre-convert your PDF:   gs -dBATCH -dNOPAUSE -dQUIET -dCompatibilityLevel=1.4 -sDEVICE=pdfwrite -sOutputFile=fixed.pdf %s\n"+
+						"  Then rerun with fixed.pdf\n"+
+						"  (original error: %w)", cfg.PDFPath, gsErr)
+			}
+			workingPDF = normalised
+			// Recalculate delta — normalised PDF may have different size, but delta
+			// is based on output file size which hasn't changed, so it stays correct.
+			fmt.Fprintln(os.Stderr, "  Normalised successfully.")
+		}
+
+		patched, patchErr := patchPDF(workingPDF, delta)
 		if patchErr != nil {
-			fmt.Fprintf(os.Stderr, "  WARNING: xref patch failed (%v) — PDF may not open correctly\n", patchErr)
-			patched = pdfData
+			return fmt.Errorf("PDF xref patch failed: %w\n"+
+				"  Try pre-converting:  gs -dBATCH -dNOPAUSE -dQUIET -dCompatibilityLevel=1.4 -sDEVICE=pdfwrite -sOutputFile=fixed.pdf %s",
+				patchErr, cfg.PDFPath)
 		}
 
 		af, err := os.OpenFile(cfg.Output, os.O_APPEND|os.O_WRONLY, 0644)
