@@ -55,17 +55,6 @@ export const CATEGORIES = [
     color: 'from-yellow-600/20 to-yellow-600/5 border-yellow-600/30',
     iconColor: 'text-yellow-400',
   },
-  {
-    id: 'tar',
-    name: 'TAR',
-    field: 'tar',
-    accept: '.tar,.tar.gz,.tgz,.tar.bz2,.tar.xz',
-    formats: ['TAR'],
-    note: 'Raw appended (use tar -i to extract)',
-    iconKey: 'database',
-    color: 'from-lime-600/20 to-lime-600/5 border-lime-600/30',
-    iconColor: 'text-lime-400',
-  },
 ]
 
 export const OUTPUT_EXTENSIONS = [
