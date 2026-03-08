@@ -23,9 +23,7 @@ Requires ffmpeg, ffprobe, and mp4edit in the current working directory.
 
 Examples:
   maskbyte serve
-  maskbyte serve --port 9090
-  maskbyte serve --static ./frontend/dist`,
-
+  maskbyte serve --port 8080`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		port, _ := cmd.Flags().GetString("port")
 		staticDir, _ := cmd.Flags().GetString("static")
