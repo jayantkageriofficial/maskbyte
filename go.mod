@@ -2,11 +2,13 @@ module MaskByte
 
 go 1.25.7
 
-require github.com/spf13/cobra v1.10.2
+require (
+	github.com/mat/besticon v3.12.0+incompatible
+	github.com/spf13/cobra v1.10.2
+)
 
 require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
-	github.com/mat/besticon v3.12.0+incompatible // indirect
 	github.com/spf13/pflag v1.0.10 // indirect
-	golang.org/x/image v0.36.0 // indirect
+	golang.org/x/image v0.38.0 // indirect
 )
